@@ -5,10 +5,16 @@ WORKDIR /app
 # Copy config files
 COPY pyproject.toml uv.lock ./
 
+# Allow slower package downloads in constrained build environments (e.g. Codespaces).
+ARG UV_HTTP_TIMEOUT=300
+ARG UV_HTTP_RETRIES=10
+
 # UV_COMPILE_BYTECODE for generating .pyc files -> faster application startup.
 # UV_LINK_MODE=copy to silence warnings about not being able to use hard links
 # since the cache and sync target are on separate file systems.
-ENV UV_COMPILE_BYTECODE=1 \
+ENV UV_HTTP_TIMEOUT=${UV_HTTP_TIMEOUT} \
+    UV_HTTP_RETRIES=${UV_HTTP_RETRIES} \
+    UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 
