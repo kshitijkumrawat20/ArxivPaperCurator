@@ -219,17 +219,20 @@ At minimum, configure:
 
 ```dotenv
 JINA_API_KEY=your_jina_api_key
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your_gemini_api_key
+LLM_MODEL=gemini-3.6-flash
 OLLAMA_MODEL=qwen2.5-coder:1.5b
 OLLAMA_TIMEOUT=300
 ```
 
-The repository's Docker Compose configuration overrides service-to-service hostnames for the containers, including:
+Gemini is the default generation provider. Ollama remains available but is excluded from ordinary Compose runs. To opt into Ollama, set `LLM_PROVIDER=ollama` in `.env` and start Compose with its profile:
 
-```dotenv
-OLLAMA_HOST=http://ollama:11434
-OPENSEARCH__HOST=http://opensearch:9200
-REDIS__HOST=redis
+```bash
+docker compose --profile ollama up --build -d
 ```
+
+The Compose configuration overrides service-to-service hostnames, including `OPENSEARCH__HOST=http://opensearch:9200`, `REDIS__HOST=redis`, and (when the Ollama profile is enabled) `OLLAMA_HOST=http://ollama:11434`.
 
 ### 4. Start the stack
 
@@ -249,9 +252,9 @@ Check API logs:
 docker compose logs -f api
 ```
 
-### 5. Download an Ollama model
+### 5. (Optional) Download an Ollama model
 
-The model name in the request must exist inside the Ollama container. For the default configuration:
+Only needed when `LLM_PROVIDER=ollama` and the `ollama` Compose profile is enabled. The model name in the request must exist inside the Ollama container. For the configured Ollama model:
 
 ```bash
 docker compose exec ollama ollama pull qwen2.5-coder:1.5b

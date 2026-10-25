@@ -2,11 +2,9 @@
 
 from fastapi import APIRouter
 from sqlalchemy.orm import Session 
-from ..dependencies import DatabaseDep, SettingsDep, OpenSearchDep
+from ..dependencies import DatabaseDep, SettingsDep, OpenSearchDep, OllamaDep
 from ..schema.api.health import healthResponse, ServiceStatus 
-from ..services.ollama import OllamaClient 
 from sqlalchemy import text
-from ..exception import OllamaConnectionError, OllamaException, OllamaTimeoutError
 router = APIRouter()
 
 # @router.get("/ping", tags=["Health Check"])
@@ -15,7 +13,7 @@ router = APIRouter()
 #     return {"status": "ok", "message": "pong"}
 
 @router.get("/health", response_model=healthResponse, tags=["Health Check"])
-async def health_check(settings: SettingsDep, database: DatabaseDep, opensearch_client: OpenSearchDep) -> healthResponse:
+async def health_check(settings: SettingsDep, database: DatabaseDep, opensearch_client: OpenSearchDep, llm_client: OllamaDep) -> healthResponse:
     """
     Comprehensive health check endpoint for monitoring and load balancer probes.
 
@@ -57,15 +55,15 @@ async def health_check(settings: SettingsDep, database: DatabaseDep, opensearch_
     _check_services("opensearch", _check_opensearch)
 
 
-    # handle ollama async check seperately  
+    # Check only the selected provider; Gemini health is configuration-only to avoid billable probes.
     try: 
-        ollama_client  = OllamaClient(settings)
-        ollama_health = await ollama_client.health_check()
-        services["ollama"] = ServiceStatus(status=ollama_health["status"], message=ollama_health["message"])
-        if ollama_health["status"] != "healthy":
+        provider_health = await llm_client.health_check()
+        provider_name = settings.llm_provider
+        services[provider_name] = ServiceStatus(status=provider_health["status"], message=provider_health["message"])
+        if provider_health["status"] != "healthy":
             overall_status = "degraded"
     except Exception as e: 
-        services["ollama"] = ServiceStatus(status="unhealthy", message=str(e))
+        services[settings.llm_provider] = ServiceStatus(status="unhealthy", message=str(e))
         overall_status = "degraded"
         
 

@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import TYPE_CHECKING, Annotated, Generator, Optional
+from typing import TYPE_CHECKING, Annotated, Any, Generator, Optional
 
 if TYPE_CHECKING:
     from fastapi import Depends, Request
@@ -17,7 +17,6 @@ from src.services.arxiv.client import ArxivClient
 from src.services.cache.client import CacheClient
 from src.services.embeddings.jina_client import JinaEmbeddingsClient
 from src.services.langfuse.client import LangfuseTracer
-from src.services.ollama.client import OllamaClient
 from src.services.opensearch.client import OpenSearchClient
 from src.services.pdf_parser.parser import PDFParserService
 from src.services.telegram.bot import TelegramBot
@@ -67,9 +66,9 @@ def get_embeddings_service(request: Request) -> JinaEmbeddingsClient:
     return request.app.state.embeddings_service
 
 
-def get_ollama_client(request: Request) -> OllamaClient:
-    """Get Ollama client from the request state."""
-    return request.app.state.ollama_client
+def get_ollama_client(request: Request) -> Any:
+    """Backward-compatible name for the configured LLM provider client."""
+    return request.app.state.llm_client
 
 
 def get_langfuse_tracer(request: Request) -> LangfuseTracer:
@@ -95,7 +94,7 @@ OpenSearchDep = Annotated[OpenSearchClient, Depends(get_opensearch_client)]
 ArxivDep = Annotated[ArxivClient, Depends(get_arxiv_client)]
 PDFParserDep = Annotated[PDFParserService, Depends(get_pdf_parser)]
 EmbeddingsDep = Annotated[JinaEmbeddingsClient, Depends(get_embeddings_service)]
-OllamaDep = Annotated[OllamaClient, Depends(get_ollama_client)]
+OllamaDep = Annotated[Any, Depends(get_ollama_client)]
 LangfuseDep = Annotated[LangfuseTracer, Depends(get_langfuse_tracer)]
 CacheDep = Annotated[CacheClient | None, Depends(get_cache_client)]
 TelegramDep = Annotated[Optional[TelegramBot], Depends(get_telegram_service)]
@@ -114,7 +113,7 @@ def get_agentic_rag_service(
         ollama_client=ollama,
         embeddings_client=embeddings,
         langfuse_tracer=langfuse,
-        model=settings.ollama_model,
+        model=settings.selected_llm_model,
     )
 
 

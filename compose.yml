@@ -25,6 +25,8 @@ services:
       - OPENSEARCH_HOST=http://opensearch:9200
       - OPENSEARCH__HOST=http://opensearch:9200
       - OLLAMA_HOST=http://ollama:11434
+      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - POSTGRES_DATABASE_URL=postgresql+psycopg2://rag_user:rag_password@postgres:5432/rag_db
       - LANGFUSE_HOST=http://langfuse-web:3000 
       - LANGFUSE_DEBUG=true
@@ -116,6 +118,8 @@ services:
       - OPENSEARCH_HOST=http://opensearch:9200
       - OPENSEARCH__HOST=http://opensearch:9200
       - OLLAMA_HOST=http://ollama:11434
+      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - REDIS__HOST=redis
     volumes:
       - ./airflow/dags:/opt/airflow/dags
@@ -135,6 +139,7 @@ services:
       - rag-network
 
   ollama:
+    profiles: ["ollama"]
     image: ollama/ollama:0.11.2
     container_name: rag-ollama
     ports:
@@ -383,4 +388,4 @@ volumes:
 
 networks:
   rag-network:
-    driver: bridge 
+    driver: bridge

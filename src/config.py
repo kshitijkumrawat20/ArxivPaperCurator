@@ -192,6 +192,9 @@ class Settings(BaseConfigSettings):
     postgres_max_overflow: int = 0
 
     # ollama configurations 
+    llm_provider: Literal["gemini", "ollama"] = "gemini"
+    llm_model: str = "gemini-3.6-flash"
+    gemini_api_key: str = ""
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5-coder:1.5b"
     ollama_timeout : int = 300 # atleast 5 min 
@@ -218,6 +221,11 @@ class Settings(BaseConfigSettings):
     redis: RedisSettings = Field(default_factory=RedisSettings)
     # Telegram bot settings
     telegram: TelegramSettings = Field(default_factory=TelegramSettings)
+
+    @property
+    def selected_llm_model(self) -> str:
+        """Return the model configured for the active provider."""
+        return self.llm_model if self.llm_provider == "gemini" else self.ollama_model
 
 
     @field_validator("postgres_database_url")

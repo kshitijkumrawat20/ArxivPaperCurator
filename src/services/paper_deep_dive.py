@@ -68,6 +68,7 @@ class PaperDeepDiveService:
         self.settings = settings or get_settings()
 
     async def generate(self, arxiv_id: str, request: PaperDeepDiveRequest) -> PaperDeepDiveResponse:
+        model = request.model or getattr(self.settings, "selected_llm_model", "qwen2.5-coder:1.5b")
         paper = self.paper_repository.get_by_arxiv_id(arxiv_id)
         if paper is None:
             raise PaperDeepDiveNotFoundError(arxiv_id)
@@ -124,7 +125,7 @@ class PaperDeepDiveService:
         ).hexdigest()
         cache_args = dict(
             arxiv_id=arxiv_id,
-            model=request.model,
+            model=model,
             prompt_version=PROMPT_VERSION,
             retrieval_mode=retrieval_mode,
             top_k=requested_top_k,
@@ -138,14 +139,14 @@ class PaperDeepDiveService:
             try:
                 brief = PaperBriefContent.model_validate(cached.content)
                 brief = self._validate_references(brief, contexts)
-                return self._response(arxiv_id, request.model, retrieval_mode, brief, len(contexts), True)
+                return self._response(arxiv_id, model, retrieval_mode, brief, len(contexts), True)
             except (ValidationError, TypeError, ValueError):
                 # Invalid/incompatible stored JSON is not treated as a successful cache hit.
                 logger.warning("Ignoring invalid stored Deep Dive for %s", arxiv_id)
 
         try:
             response = await self.ollama_client.generate(
-                model=request.model,
+                model=model,
                 prompt=prompt,
                 stream=False,
                 format=PaperBriefContent.model_json_schema(),
@@ -163,7 +164,7 @@ class PaperDeepDiveService:
             self.brief_repository.save(content=brief.model_dump(mode="json"), **cache_args)
         except Exception as exc:
             raise PaperDeepDivePersistenceError("Brief generated, but could not be persisted") from exc
-        return self._response(arxiv_id, request.model, retrieval_mode, brief, len(contexts), False)
+        return self._response(arxiv_id, model, retrieval_mode, brief, len(contexts), False)
 
     def _build_bounded_prompt(self, arxiv_id: str, hits: list[dict[str, Any]]) -> tuple[list[dict[str, str]], str]:
         max_chars = self.settings.deep_dive.max_prompt_chars

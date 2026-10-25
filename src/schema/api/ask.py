@@ -9,7 +9,7 @@ class AskRequest(BaseModel):
     query: str = Field(..., description="User's question", min_length=1, max_length=1000)
     top_k: int = Field(3, description="Number of top chunks to retrieve", ge=1, le=10)
     use_hybrid: bool = Field(True, description="Use hybrid search (BM25 + vector)")
-    model: str = Field("qwen2.5-coder:1.5b", description="Ollama model to use for generation")
+    model: Optional[str] = Field(None, description="Optional generation model override; defaults to the configured provider model")
     categories: Optional[List[str]] = Field(None, description="Filter by arXiv categories")
 
     class Config:
@@ -18,7 +18,7 @@ class AskRequest(BaseModel):
                 "query": "What are transformers in machine learning?",
                 "top_k": 3,
                 "use_hybrid": True,
-                "model": "qwen2.5-coder:1.5b",
+                "model": None,
                 "categories": ["cs.AI", "cs.LG"],
             }
         }
@@ -30,7 +30,7 @@ class PaperAskRequest(BaseModel):
     query: str = Field(..., description="Question about this paper", min_length=1, max_length=1000)
     top_k: int = Field(3, description="Number of paper chunks to retrieve", ge=1, le=10)
     use_hybrid: bool = Field(True, description="Use paper-scoped BM25 + vector retrieval")
-    model: str = Field("qwen2.5-coder:1.5b", description="Ollama model to use for generation")
+    model: Optional[str] = Field(None, description="Optional generation model override; defaults to the configured provider model")
 
 
 class AskResponse(BaseModel):

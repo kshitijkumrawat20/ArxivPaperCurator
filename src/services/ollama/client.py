@@ -18,14 +18,15 @@ class OllamaClient:
     def __init__(self, settings: Settings):
         """Initialize Ollama client with settings."""
         self.base_url = settings.ollama_host
+        self.default_model = getattr(settings, "ollama_model", "qwen2.5-coder:1.5b")
         self.timeout = httpx.Timeout(float(settings.ollama_timeout))
         self.prompt_builder = RAGPromptBuilder()
         self.response_parser = ResponseParser()
 
-    def get_langchain_model(self, model: str, temperature: float = 0.0) -> ChatOllama:
+    def get_langchain_model(self, model: Optional[str] = None, temperature: float = 0.0) -> ChatOllama:
         """Create a LangChain chat model backed by this Ollama service."""
         return ChatOllama(
-            model=model,
+            model=model or self.default_model,
             base_url=self.base_url,
             temperature=temperature,
         )
@@ -87,7 +88,7 @@ class OllamaClient:
         except Exception as e:
             raise OllamaException(f"Error listing models: {e}")
 
-    async def generate(self, model: str, prompt: str, stream: bool = False, **kwargs) -> Optional[Dict[str, Any]]:
+    async def generate(self, model: Optional[str], prompt: str, stream: bool = False, **kwargs) -> Optional[Dict[str, Any]]:
         """
         Generate text using specified model.
 
@@ -105,6 +106,7 @@ class OllamaClient:
                 - latency_ms: Generation latency in milliseconds
         """
         try:
+            model = model or self.default_model
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 data = {"model": model, "prompt": prompt, "stream": stream, **kwargs}
 
@@ -156,7 +158,7 @@ class OllamaClient:
         except Exception as e:
             raise OllamaException(f"Error generating with Ollama: {e}")
 
-    async def generate_stream(self, model: str, prompt: str, **kwargs):
+    async def generate_stream(self, model: Optional[str], prompt: str, **kwargs):
         """
         Generate text with streaming response.
 
@@ -169,6 +171,7 @@ class OllamaClient:
             JSON chunks from streaming response
         """
         try:
+            model = model or self.default_model
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 data = {"model": model, "prompt": prompt, "stream": True, **kwargs}
 
@@ -204,7 +207,7 @@ class OllamaClient:
         self,
         query: str,
         chunks: List[Dict[str, Any]],
-        model: str = "llama3.2",
+        model: Optional[str] = None,
         use_structured_output: bool = False,
         paper_scope: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -286,7 +289,7 @@ class OllamaClient:
         self,
         query: str,
         chunks: List[Dict[str, Any]],
-        model: str = "llama3.2",
+        model: Optional[str] = None,
     ):
         """
         Generate a streaming RAG answer using retrieved chunks.

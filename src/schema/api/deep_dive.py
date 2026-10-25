@@ -1,6 +1,6 @@
 """API contracts for on-demand preparation and structured Paper Deep Dive."""
 
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -15,7 +15,7 @@ class PaperPreparationResponse(BaseModel):
 
 
 class PaperDeepDiveRequest(BaseModel):
-    model: str = Field("qwen2.5-coder:1.5b", min_length=1, max_length=100)
+    model: Optional[str] = Field(None, min_length=1, max_length=100, description="Optional generation model override")
     top_k: int = Field(8, ge=1, le=10, description="Maximum evidence chunks to retrieve")
     use_hybrid: bool = Field(True, description="Use scoped hybrid retrieval; falls back only to scoped BM25")
 
