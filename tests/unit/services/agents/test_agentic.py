@@ -1,7 +1,7 @@
 """Tests for AgenticRAGService using LangGraph 2.0 Runtime pattern."""
 
 import pytest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from src.services.agents.agentic_rag import AgenticRAGService
@@ -88,6 +88,33 @@ class TestAgenticRAGAskMethod:
         assert result is not None
         # Verify graph was called
         test_service.graph.ainvoke.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_ask_returns_active_langfuse_trace_id(self, test_service, monkeypatch):
+        from src.services.agents import agentic_rag
+
+        trace = Mock()
+        observation = MagicMock()
+        observation.__enter__.return_value = trace
+        observation.__exit__.return_value = False
+        langfuse_client = Mock()
+        langfuse_client.start_as_current_observation.return_value = observation
+        tracer = Mock()
+        tracer.client = langfuse_client
+        tracer.get_trace_id.return_value = "trace-123"
+        test_service.langfuse_tracer = tracer
+        test_service.graph.ainvoke = AsyncMock(return_value={
+            "messages": [HumanMessage(content="Test query"), AIMessage(content="Test answer")],
+            "retrieval_attempts": 0,
+            "relevant_sources": [],
+            "grading_results": [],
+        })
+        monkeypatch.setattr(agentic_rag, "CallbackHandler", Mock)
+
+        result = await test_service.ask(query="Test query")
+
+        assert result["trace_id"] == "trace-123"
+        tracer.get_trace_id.assert_called_once_with(trace)
 
     @pytest.mark.asyncio
     async def test_ask_builds_graph_with_request_retrieval_options(self, test_service):

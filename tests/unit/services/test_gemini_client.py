@@ -52,3 +52,21 @@ async def test_generate_maps_json_schema_to_gemini_structured_output():
         response_mime_type="application/json",
         response_schema=schema,
     )
+
+
+@pytest.mark.asyncio
+async def test_generate_stream_normalizes_string_and_structured_content():
+    instance = client()
+
+    async def stream(_prompt):
+        yield SimpleNamespace(content="Plain ")
+        yield SimpleNamespace(content=[{"type": "text", "text": "structured"}, {"text": " block"}])
+
+    fake_model = SimpleNamespace(astream=stream)
+    with patch.object(instance, "get_langchain_model", return_value=fake_model):
+        chunks = [
+            chunk async for chunk in instance.generate_stream(model=None, prompt="Prompt")
+        ]
+
+    assert [chunk["response"] for chunk in chunks] == ["Plain ", "structured block", ""]
+    assert chunks[-1]["done"] is True

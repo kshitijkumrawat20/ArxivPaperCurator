@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from src.dependencies import CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep
 from src.schema.api.ask import AskRequest, AskResponse
 from src.services.langfuse.tracer import RAGTracer
+from src.services.streaming import streamed_content_to_text
 
 logger = logging.getLogger(__name__)
 
@@ -237,8 +238,8 @@ async def ask_question_stream(
                     async for chunk in ollama_client.generate_rag_answer_stream(
                         query=request.query, chunks=chunks, model=request.model
                     ):
-                        if chunk.get("response"):
-                            text_chunk = chunk["response"]
+                        text_chunk = streamed_content_to_text(chunk.get("response"))
+                        if text_chunk:
                             full_response += text_chunk
                             yield f"data: {json.dumps({'chunk': text_chunk})}\n\n"
 

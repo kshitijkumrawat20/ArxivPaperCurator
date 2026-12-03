@@ -8,6 +8,7 @@ from src.config import Settings
 from src.exception import OllamaConnectionError, OllamaException, OllamaTimeoutError
 from src.schema.ollama import RAGResponse
 from src.services.ollama.prompts import RAGPromptBuilder, ResponseParser
+from src.services.streaming import streamed_content_to_text
 
 logger = logging.getLogger(__name__)
 
@@ -189,6 +190,8 @@ class OllamaClient:
                         if line.strip():
                             try:
                                 chunk = json.loads(line)
+                                if "response" in chunk:
+                                    chunk["response"] = streamed_content_to_text(chunk["response"])
                                 yield chunk
                             except json.JSONDecodeError:
                                 logger.warning(f"Failed to parse streaming chunk: {line}")

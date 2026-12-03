@@ -1,3 +1,4 @@
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -8,6 +9,7 @@ from src.schema.api.deep_dive import PaperDeepDiveRequest
 from src.services.paper_deep_dive import (
     PROMPT_VERSION,
     PaperDeepDiveGenerationUnavailableError,
+    PaperDeepDiveGenerationTimeoutError,
     PaperDeepDiveInsufficientEvidenceError,
     PaperDeepDiveNotFoundError,
     PaperDeepDiveNotPreparedError,
@@ -41,7 +43,7 @@ def generated_brief(*, valid_ref=True, unknowns=True):
     }
 
 
-def make_service(*, hits=None, raw_text="full text", existing_brief=None):
+def make_service(*, hits=None, raw_text="full text", existing_brief=None, generation_timeout_seconds=75):
     paper_repo = MagicMock()
     paper_repo.get_by_arxiv_id.return_value = SimpleNamespace(raw_text=raw_text, pdf_url=f"https://arxiv.org/pdf/{ARXIV_ID}.pdf")
     brief_repo = MagicMock()
@@ -57,7 +59,12 @@ def make_service(*, hits=None, raw_text="full text", existing_brief=None):
     embeddings.embed_query = AsyncMock(return_value=[0.1, 0.2])
     ollama = MagicMock()
     ollama.generate = AsyncMock(return_value={"response": json.dumps(generated_brief())})
-    settings = SimpleNamespace(deep_dive=SimpleNamespace(max_chunks=10, max_prompt_chars=12000, max_chunk_chars=5000))
+    settings = SimpleNamespace(deep_dive=SimpleNamespace(
+        max_chunks=10,
+        max_prompt_chars=12000,
+        max_chunk_chars=5000,
+        generation_timeout_seconds=generation_timeout_seconds,
+    ))
     service = PaperDeepDiveService(paper_repo, brief_repo, opensearch, embeddings, ollama, settings)
     return service, paper_repo, brief_repo, opensearch, embeddings, ollama
 
@@ -137,6 +144,21 @@ async def test_generation_failure_is_not_persisted():
     ollama.generate.side_effect = RuntimeError("offline")
 
     with pytest.raises(PaperDeepDiveGenerationUnavailableError):
+        await service.generate(ARXIV_ID, PaperDeepDiveRequest(use_hybrid=False))
+
+    brief_repo.save.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_generation_timeout_is_bounded_and_not_persisted():
+    service, _, brief_repo, _, _, ollama = make_service(generation_timeout_seconds=0.01)
+
+    async def slow_generate(**_kwargs):
+        await asyncio.sleep(1)
+
+    ollama.generate.side_effect = slow_generate
+
+    with pytest.raises(PaperDeepDiveGenerationTimeoutError, match="time limit"):
         await service.generate(ARXIV_ID, PaperDeepDiveRequest(use_hybrid=False))
 
     brief_repo.save.assert_not_called()

@@ -35,6 +35,7 @@ from src.services.paper_preparation import (
 )
 from src.services.paper_deep_dive import (
     PaperDeepDiveGenerationUnavailableError,
+    PaperDeepDiveGenerationTimeoutError,
     PaperDeepDiveInsufficientEvidenceError,
     PaperDeepDiveNotFoundError,
     PaperDeepDiveNotPreparedError,
@@ -195,6 +196,11 @@ async def paper_deep_dive(
         ) from exc
     except PaperDeepDiveInsufficientEvidenceError as exc:
         raise HTTPException(status_code=422, detail={"code": "insufficient_evidence", "message": str(exc)}) from exc
+    except PaperDeepDiveGenerationTimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail={"code": "generation_timeout", "message": str(exc)},
+        ) from exc
     except PaperDeepDiveSearchUnavailableError as exc:
         raise HTTPException(status_code=503, detail={"code": "paper_search_unavailable", "message": str(exc)}) from exc
     except PaperDeepDiveGenerationUnavailableError as exc:

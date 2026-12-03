@@ -1,5 +1,6 @@
 """Bounded, paper-scoped retrieval and validated Deep Dive generation."""
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -43,6 +44,10 @@ class PaperDeepDiveSearchUnavailableError(Exception):
 
 
 class PaperDeepDiveGenerationUnavailableError(Exception):
+    pass
+
+
+class PaperDeepDiveGenerationTimeoutError(Exception):
     pass
 
 
@@ -145,18 +150,25 @@ class PaperDeepDiveService:
                 logger.warning("Ignoring invalid stored Deep Dive for %s", arxiv_id)
 
         try:
-            response = await self.ollama_client.generate(
-                model=model,
-                prompt=prompt,
-                stream=False,
-                format=PaperBriefContent.model_json_schema(),
-                options={"temperature": 0},
+            response = await asyncio.wait_for(
+                self.ollama_client.generate(
+                    model=model,
+                    prompt=prompt,
+                    stream=False,
+                    format=PaperBriefContent.model_json_schema(),
+                    options={"temperature": 0},
+                ),
+                timeout=getattr(self.settings.deep_dive, "generation_timeout_seconds", 75),
             )
             raw_output = response.get("response") if response else None
             if not raw_output:
                 raise ValueError("Ollama returned no structured response")
             brief = PaperBriefContent.model_validate_json(raw_output)
             brief = self._validate_references(brief, contexts)
+        except asyncio.TimeoutError as exc:
+            raise PaperDeepDiveGenerationTimeoutError(
+                "Structured paper brief generation exceeded its time limit"
+            ) from exc
         except Exception as exc:
             raise PaperDeepDiveGenerationUnavailableError("Could not generate a valid structured paper brief") from exc
 

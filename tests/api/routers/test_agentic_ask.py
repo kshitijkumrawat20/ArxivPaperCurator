@@ -75,6 +75,21 @@ class TestAgenticAskEndpoint:
         assert len(data["reasoning_steps"]) > 0
         assert data["retrieval_attempts"] == 1
 
+    def test_ask_agentic_returns_trace_id(self, client, mock_agentic_rag_service):
+        mock_agentic_rag_service.ask = AsyncMock(return_value={
+            "query": "What is machine learning?",
+            "answer": "Machine learning learns from data.",
+            "sources": [],
+            "reasoning_steps": [],
+            "retrieval_attempts": 1,
+            "trace_id": "trace-123",
+        })
+
+        response = client.post("/api/v1/ask-agentic", json={"query": "What is machine learning?"})
+
+        assert response.status_code == 200
+        assert response.json()["trace_id"] == "trace-123"
+
     def test_ask_agentic_minimal_request(self, client, mock_agentic_rag_service):
         """Test agentic RAG with minimal required fields."""
         response = client.post(

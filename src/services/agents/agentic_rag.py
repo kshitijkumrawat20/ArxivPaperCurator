@@ -336,6 +336,7 @@ class AgenticRAGService:
             sources = self._extract_sources(result)
             retrieval_attempts = result.get("retrieval_attempts", 0)
             reasoning_steps = self._extract_reasoning_steps(result)
+            trace_id = self.langfuse_tracer.get_trace_id(trace) if trace and self.langfuse_tracer else None
 
             # Update trace (cleanup handled by context manager)
             if trace:
@@ -367,6 +368,7 @@ class AgenticRAGService:
                 "rewritten_query": result.get("rewritten_query"),
                 "execution_time": execution_time,
                 "guardrail_score": result.get("guardrail_result").score if result.get("guardrail_result") else None,
+                "trace_id": trace_id,
             }
 
         except Exception as e:

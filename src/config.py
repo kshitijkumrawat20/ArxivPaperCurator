@@ -101,6 +101,7 @@ class DeepDiveSettings(BaseConfigSettings):
     max_chunks: int = Field(default=10, ge=1, le=10)
     max_prompt_chars: int = Field(default=24000, ge=2000, le=100000)
     max_chunk_chars: int = Field(default=5000, ge=500, le=20000)
+    generation_timeout_seconds: float = Field(default=75, gt=0, le=180)
 
 class OpenSearchSettings(BaseConfigSettings):
     """OpenSearch settings."""

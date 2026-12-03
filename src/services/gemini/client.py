@@ -7,6 +7,7 @@ from src.config import Settings
 from src.exception import LLMException
 from src.schema.ollama import RAGResponse
 from src.services.ollama.prompts import RAGPromptBuilder
+from src.services.streaming import streamed_content_to_text
 
 logger = logging.getLogger(__name__)
 
@@ -72,8 +73,9 @@ class GeminiClient:
         try:
             llm = self.get_langchain_model(model, temperature=kwargs.pop("temperature", 0.0))
             async for chunk in llm.astream(prompt):
-                if chunk.content:
-                    yield {"response": chunk.content, "done": False}
+                content = streamed_content_to_text(chunk.content)
+                if content:
+                    yield {"response": content, "done": False}
             yield {"response": "", "done": True}
         except Exception as exc:
             raise LLMException(f"Gemini streaming generation failed: {exc}") from exc
