@@ -32,7 +32,7 @@ services:
       - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - POSTGRES_DATABASE_URL=postgresql+psycopg2://rag_user:rag_password@postgres:5432/rag_db
-      - LANGFUSE_HOST=http://langfuse-web:3000 
+      - LANGFUSE_HOST=${LANGFUSE__HOST}
       - LANGFUSE_DEBUG=true
       - REDIS__HOST=redis
     networks:
@@ -84,6 +84,7 @@ services:
       - rag-network
 
   opensearch-dashboards:
+    profiles: ["opensearch-dashboards"]
     image: opensearchproject/opensearch-dashboards:2.19.0
     container_name: rag-dashboards
     ports:
@@ -103,6 +104,7 @@ services:
       - rag-network
 
   airflow:
+    profiles: ["airflow"]
     build: 
       context: ./airflow
       dockerfile: Dockerfile
@@ -184,6 +186,7 @@ services:
 
   # ClickHouse for Langfuse analytics
   clickhouse:
+    profiles: ["self-hosted-langfuse"]
     image: clickhouse/clickhouse-server:24.8-alpine
     container_name: rag-clickhouse
     environment:
@@ -204,6 +207,7 @@ services:
       - rag-network
 
   langfuse-worker:
+    profiles: ["self-hosted-langfuse"]
     image: docker.io/langfuse/langfuse-worker:3
     container_name: rag-langfuse-worker
     restart: unless-stopped
@@ -254,6 +258,7 @@ services:
       - rag-network
 
   langfuse-web:
+    profiles: ["self-hosted-langfuse"]
     image: docker.io/langfuse/langfuse:3
     container_name: rag-langfuse-web
     restart: unless-stopped
@@ -316,6 +321,7 @@ services:
       - rag-network
 
   langfuse-postgres:
+    profiles: ["self-hosted-langfuse"]
     image: postgres:17
     container_name: rag-langfuse-postgres
     restart: unless-stopped
@@ -340,6 +346,7 @@ services:
       - rag-network
 
   langfuse-redis:
+    profiles: ["self-hosted-langfuse"]
     image: docker.io/redis:7
     container_name: rag-langfuse-redis
     restart: unless-stopped
@@ -355,6 +362,7 @@ services:
       - rag-network
 
   langfuse-minio:
+    profiles: ["self-hosted-langfuse"]
     image: rustfs/rustfs:latest
     container_name: rag-langfuse-minio
     restart: unless-stopped

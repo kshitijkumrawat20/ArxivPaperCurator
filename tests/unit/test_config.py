@@ -1,6 +1,17 @@
 import os 
 import pytest
-from src.config import Settings
+from src.config import Settings, get_cors_origins
+
+
+def test_cors_origins_include_defaults_and_configured_origins():
+    assert get_cors_origins(
+        " https://research.example, http://localhost:3000, ,http://localhost:4173 "
+    ) == [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://research.example",
+        "http://localhost:4173",
+    ]
 
 def test_settings_initialization():
     """Test settings can be initialized correctly."""

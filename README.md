@@ -1,6 +1,6 @@
 # arXiv Paper Curator
 
-An API-first backend for discovering arXiv research, preparing selected papers, searching indexed content, and generating evidence-grounded answers and structured briefs. This repository provides the FastAPI service, Airflow ingestion DAGs, databases/search infrastructure, and a Docker Compose deployment; it does not yet include a product web UI.
+Discover arXiv research, prepare selected papers, search indexed content, and generate evidence-grounded answers and structured briefs. The repository includes a FastAPI backend, a Next.js web workspace, Airflow ingestion DAGs, and Docker Compose infrastructure.
 
 ## Core capabilities
 
@@ -14,17 +14,19 @@ An API-first backend for discovering arXiv research, preparing selected papers, 
 - **On-demand PDF preparation:** downloads and parses one selected paper with Docling, persists parsed content, then indexes its chunks.
 - **Paper-scoped Q&A and Deep Dive:** keeps retrieval within one exact arXiv paper/version; Deep Dive returns a structured, evidence-referenced brief.
 - **Observability and optional integrations:** Langfuse traces, Airflow UI, OpenSearch Dashboards, optional Ollama and Telegram.
+- **Research workspace:** Next.js frontend for discovery, project matching, global RAG, and paper workbench workflows.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
+    Browser[Next.js research workspace] --> API[FastAPI]
     Arxiv[arXiv API and PDFs] --> Airflow[Airflow 2.10.3 ingestion DAG]
     Airflow --> Docling[Docling PDF parser]
     Docling --> PG[(PostgreSQL 16<br/>paper records)]
     Airflow --> PG
     Airflow --> OS
-    PG --> API[FastAPI]
+    PG --> API
     API --> OS[(OpenSearch 2.19<br/>chunks index + metadata index)]
     API --> Redis[(Redis 7<br/>response cache)]
     API --> Jina[Jina embeddings API]
@@ -46,6 +48,7 @@ Versions below are the declared project constraints or Compose image tags—not 
 
 | Component | Version declared in project / Compose |
 |---|---|
+| Frontend | Next.js `^16.5.0`, React `^19.3.1`, TypeScript `^5.9.0`, Tailwind CSS `^4.1.0` |
 | API Python | `>=3.13`; API image uses Python 3.13 |
 | Airflow container | Apache Airflow `2.10.3`, Python 3.12 |
 | Apache Airflow package constraint in `pyproject.toml` | `>=3.2.2` (separate from the Compose Airflow 2.10.3 image) |
@@ -67,7 +70,7 @@ Versions below are the declared project constraints or Compose image tags—not 
 
 ## Quickstart and Docker Compose
 
-Requirements: Docker Compose, a Gemini API key for the default LLM provider, and a Jina API key for hybrid embeddings. Ollama is optional.
+Requirements: Docker Compose, Node.js `>=20.9` and npm for the frontend, a Gemini API key for the default LLM provider, and a Jina API key for hybrid embeddings. Ollama, Airflow, OpenSearch Dashboards, and self-hosted Langfuse are opt-in profiles.
 
 1. Copy the environment template and edit it:
 
@@ -75,40 +78,48 @@ Requirements: Docker Compose, a Gemini API key for the default LLM provider, and
    Copy-Item .env.example .env
    ```
 
-   Set valid credentials for `GEMINI_API_KEY` and `JINA_API_KEY`. For Docker-internal Langfuse access, configure the setting using its nested name:
+   Set valid credentials for `GEMINI_API_KEY` and `JINA_API_KEY`. To add browser origins, set comma-separated values in `CORS_ORIGINS`; `http://localhost:3000` and `http://127.0.0.1:3000` are always allowed. For Docker-internal Langfuse access, configure:
 
    ```dotenv
    LANGFUSE__HOST=http://langfuse-web:3000
    ```
 
-   Also supply non-placeholder values for the Langfuse Compose secrets (`LANGFUSE_NEXTAUTH_SECRET`, `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY`, `LANGFUSE_REDIS_PASSWORD`, `LANGFUSE_MINIO_ACCESS_KEY`, and `LANGFUSE_MINIO_SECRET_KEY`). Do not commit `.env` or expose this development stack publicly.
+   If enabling self-hosted Langfuse, set `LANGFUSE__ENABLED=true` and supply non-placeholder values for its Compose secrets (`LANGFUSE_NEXTAUTH_SECRET`, `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY`, `LANGFUSE_REDIS_PASSWORD`, `LANGFUSE_MINIO_ACCESS_KEY`, and `LANGFUSE_MINIO_SECRET_KEY`). Do not commit `.env` or expose this development stack publicly.
 
-2. Build and start the default stack:
+2. Build and start the lean default stack (`api`, `postgres`, `opensearch`, and `redis`):
 
    ```sh
    docker compose up -d --build
    docker compose ps
    ```
 
-3. Check API readiness and open the local tools:
+3. Check API readiness:
 
    - API health: <http://localhost:8000/api/v1/health>
    - Swagger UI: <http://localhost:8000/docs>
-   - Airflow: <http://localhost:8080>
-   - OpenSearch Dashboards: <http://localhost:5601>
-   - Langfuse: <http://localhost:3001>
 
-   The Airflow entrypoint creates a development `admin` user with password `admin`; do not use these credentials for a publicly exposed deployment.
-
-4. Trigger and monitor the ingestion DAG:
+   Start the frontend in another terminal:
 
    ```sh
+   cd frontend
+   npm ci
+   npm run dev
+   ```
+
+   It defaults to `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000`; copy `frontend/.env.example` to `frontend/.env.local` to override it.
+
+4. Enable Airflow when you want to ingest papers, then trigger and monitor the DAG:
+
+   ```sh
+   docker compose --profile airflow up -d --build
    docker compose exec airflow airflow dags trigger arxiv_paper_ingestion
    docker compose exec airflow airflow dags list-runs -d arxiv_paper_ingestion
    docker compose logs -f airflow
    ```
 
-   The DAG sets up the indices, fetches papers for the previous day, processes PDFs according to `ARXIV__PROCESS_PDFS`, indexes metadata and chunks, then generates a report. Scheduled runs are Monday–Friday at 06:00 UTC.
+   Airflow is available at <http://localhost:8080>. Its entrypoint creates a development `admin` user with password `admin`; do not use these credentials for a publicly exposed deployment. The DAG sets up the indices, fetches papers for the previous day, processes PDFs according to `ARXIV__PROCESS_PDFS`, indexes metadata and chunks, then generates a report. Scheduled runs are Monday–Friday at 06:00 UTC.
+
+   OpenSearch Dashboards can be enabled separately with `docker compose --profile opensearch-dashboards up -d`; it is available at <http://localhost:5601>.
 
 5. Optional local Ollama provider:
 
@@ -118,6 +129,8 @@ Requirements: Docker Compose, a Gemini API key for the default LLM provider, and
    docker compose --profile ollama up -d --build
    docker compose --profile ollama exec ollama ollama pull qwen2.5-coder:1.5b
    ```
+
+   To enable the self-hosted Langfuse services, use `docker compose --profile self-hosted-langfuse up -d`; Langfuse is available at <http://localhost:3001>.
 
 ### Tests and live-stack verification
 
@@ -130,24 +143,34 @@ uv run pytest tests/unit
 
 For Docker E2E/API smoke verification, start the stack first, then open and run [`notebooks/week8_docker_e2e_api_tests.ipynb`](./notebooks/week8_docker_e2e_api_tests.ipynb). The notebook sends real HTTP requests to the running API; it does not start Docker. Its default base URL is `http://localhost:8000`.
 
+Frontend production build and TypeScript validation:
+
+```sh
+cd frontend
+npm ci
+npm run build
+```
+
 ## Published Compose ports
 
 | Service | Host port(s) | Notes |
 |---|---:|---|
 | FastAPI | `8000` | API and OpenAPI docs |
-| Airflow | `8080` | Web UI |
+| Airflow | `8080` | Web UI; `airflow` profile |
 | OpenSearch | `9200`, `9600` | REST and performance analyzer |
-| OpenSearch Dashboards | `5601` | Dashboard |
+| OpenSearch Dashboards | `5601` | Dashboard; `opensearch-dashboards` profile |
 | PostgreSQL (application) | `5432` | Paper records |
 | Redis (application) | `6379` | Response cache |
-| Ollama | `11434` | Only with the `ollama` profile |
-| Langfuse web | `3001` | Container listens on `3000` |
-| Langfuse worker | `3030` | Worker service |
-| Langfuse PostgreSQL | `5433` | Container listens on `5432` |
-| Langfuse Redis | `6380` | Container listens on `6379` |
-| RustFS object storage | `19000`, `19001` | API and console |
+| Ollama | `11434` | `ollama` profile |
+| Langfuse web | `3001` | Container listens on `3000`; `self-hosted-langfuse` profile |
+| Langfuse worker | `3030` | `self-hosted-langfuse` profile |
+| Langfuse PostgreSQL | `5433` | Container listens on `5432`; `self-hosted-langfuse` profile |
+| Langfuse Redis | `6380` | Container listens on `6379`; `self-hosted-langfuse` profile |
+| RustFS object storage | `19000`, `19001` | API and console; `self-hosted-langfuse` profile |
 
 ClickHouse and the remaining Langfuse dependencies are internal to the Compose network and have no published host ports.
+
+The default Compose launch starts only `api`, `postgres`, `opensearch`, and `redis`. Start optional infrastructure by explicitly enabling its profile.
 
 ## Project structure
 
@@ -187,6 +210,11 @@ notebooks/
   week8_docker_e2e_api_tests.ipynb
 docs/
   API_REFERENCE.md                 complete backend/UI integration contract
+frontend/
+  src/app/                         Discover, Project Matcher, and Copilot routes
+  src/components/                  App shell, paper cards, and workbench drawer
+  src/lib/api.ts                   typed client for the FastAPI endpoints
+  package.json, tsconfig.json       Next.js, TypeScript, and Tailwind setup
 ```
 
 ## Backend API

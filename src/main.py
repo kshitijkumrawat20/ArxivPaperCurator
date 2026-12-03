@@ -4,7 +4,8 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
-from src.config import get_settings
+from fastapi.middleware.cors import CORSMiddleware
+from src.config import get_cors_origins, get_settings
 from src.db.factory import make_database
 from src.routers import hybrid_search, paper, ping, agentic_ask
 from src.routers.ask import ask_router, stream_router
@@ -108,6 +109,14 @@ app = FastAPI(
     description="Personal arXiv CS.AI paper curator with RAG capabilities",
     version=os.getenv("APP_VERSION", "0.1.0"),
     lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_cors_origins(get_settings().cors_origins),
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # Include routers

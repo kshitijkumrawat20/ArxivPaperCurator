@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Inter Variable", "Inter", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --canvas: #09090b;
+  --surface: #111113;
+  --surface-raised: #18181b;
+  --muted: #a1a1aa;
+  --line: rgb(63 63 70 / 0.72);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: var(--canvas);
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(ellipse at 68% -12%, rgb(79 70 229 / 0.11), transparent 34rem),
+    var(--canvas);
+  color: #f4f4f5;
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01" on;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: rgb(99 102 241 / 0.38);
+  color: white;
+}
+
+.surface-card {
+  border: 1px solid var(--line);
+  background: linear-gradient(145deg, rgb(24 24 27 / 0.92), rgb(17 17 19 / 0.94));
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.16);
+}
+
+.subtle-grid {
+  background-image: linear-gradient(rgb(255 255 255 / 0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.018) 1px, transparent 1px);
+  background-size: 30px 30px;
+  mask-image: linear-gradient(to bottom, black, transparent 75%);
+}
+
+.scrollbar-thin {
+  scrollbar-color: #3f3f46 transparent;
+  scrollbar-width: thin;
+}
+
+.focus-ring:focus-visible {
+  outline: 2px solid rgb(129 140 248 / 0.85);
+  outline-offset: 3px;
+}
+
+@keyframes pulse-soft {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.pulse-soft {
+  animation: pulse-soft 1.8s ease-in-out infinite;
+}

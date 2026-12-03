@@ -9,6 +9,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).parent.parent
 ENV_FILE_PATH = PROJECT_ROOT / ".env"
+DEFAULT_CORS_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
+
+
+def get_cors_origins(configured_origins: str) -> list[str]:
+    """Return default frontend origins plus configured comma-separated origins."""
+    additional_origins = [
+        origin.strip() for origin in configured_origins.split(",") if origin.strip()
+    ]
+    return list(dict.fromkeys([*DEFAULT_CORS_ORIGINS, *additional_origins]))
 
 class BaseConfigSettings(BaseSettings):
     """Default settings for the application."""
@@ -199,6 +208,7 @@ class Settings(BaseConfigSettings):
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5-coder:1.5b"
     ollama_timeout : int = 300 # atleast 5 min 
+    cors_origins: str = ""
 
     # Jina Ai embedding configurations 
     jina_api_key: str = "YOUR_JINA_API_KEY"

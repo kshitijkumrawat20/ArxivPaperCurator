@@ -225,6 +225,7 @@ Settings are defined in `src/config.py`; nested settings use double underscores.
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama URL; Compose overrides to `http://ollama:11434`. |
 | `OLLAMA_MODEL` | `qwen2.5-coder:1.5b` | Ollama model. |
 | `OLLAMA_TIMEOUT` | `300` seconds | Ollama HTTP timeout. |
+| `CORS_ORIGINS` | empty | Optional comma-separated browser origins added to the default `http://localhost:3000` and `http://127.0.0.1:3000` origins. |
 | `ARXIV__TIMEOUT_SECONDS` | `30` seconds | arXiv API request timeout. |
 | `JINA_API_KEY` | placeholder | Jina embedding credential. Hybrid search needs embeddings; relevant flows can fall back to BM25. |
 | `POSTGRES_DATABASE_URL` | local PostgreSQL URL | Application database; Compose sets its `postgres` service URL. |

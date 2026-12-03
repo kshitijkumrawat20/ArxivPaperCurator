@@ -1,5 +1,14 @@
 .env
 
+# Next.js frontend
+frontend/.env.local
+frontend/.env.*.local
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/coverage/
+frontend/*.tsbuildinfo
+
 # Python cache and compiled bytecode
 __pycache__/
 *.py[cod]
