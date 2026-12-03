@@ -104,7 +104,7 @@ services:
       - rag-network
 
   airflow:
-    profiles: ["airflow"]
+    # profiles: ["airflow"]
     build: 
       context: ./airflow
       dockerfile: Dockerfile
