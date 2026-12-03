@@ -217,12 +217,18 @@ class LangfuseTracer:
             return False
 
         try:
-            self.client.score(
+            create_score = getattr(self.client, "create_score", None)
+            submit_score = create_score if callable(create_score) else getattr(self.client, "score", None)
+            if not callable(submit_score):
+                raise AttributeError("Langfuse client has neither create_score nor score")
+
+            submit_score(
                 trace_id=trace_id,
                 name=name,
                 value=score,
                 comment=comment,
             )
+            self.client.flush()
             logger.info(f"Submitted feedback for trace {trace_id}: score={score}")
             return True
         except Exception as e:
