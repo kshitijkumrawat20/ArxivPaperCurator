@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
+import "katex/dist/katex.min.css";
 import { AppShell } from "@/components/app-shell";
 import "./globals.css";
 

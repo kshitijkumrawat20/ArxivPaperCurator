@@ -425,10 +425,14 @@ export function researchRadar(
   });
 }
 
-export function searchPapers(payload: SearchRequest): Promise<SearchResponse> {
+export function searchPapers(
+  payload: SearchRequest,
+  signal?: AbortSignal,
+): Promise<SearchResponse> {
   return request<SearchResponse>("/search/", {
     method: "POST",
     body: JSON.stringify(payload),
+    signal,
   });
 }
 
@@ -540,8 +544,13 @@ export function getDeepDive(
   );
 }
 
-export function getPaper(id: string): Promise<PaperResponse> {
-  return request<PaperResponse>(`/papers/${encodeURIComponent(id)}`);
+export function getPaper(
+  id: string,
+  signal?: AbortSignal,
+): Promise<PaperResponse> {
+  return request<PaperResponse>(`/papers/${encodeURIComponent(id)}`, {
+    signal,
+  });
 }
 
 export function listPapers(

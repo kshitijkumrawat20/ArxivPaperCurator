@@ -16,8 +16,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, getHealth, type HealthResponse } from "@/lib/api";
-import { PaperWorkbench } from "@/components/paper-workbench";
-import { WorkbenchProvider } from "@/components/workbench-context";
 
 const navigation = [
   { href: "/", label: "Discover & Radar", icon: Compass },
@@ -28,6 +26,7 @@ const navigation = [
 export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
   const router = useRouter();
+  const isPaperWorkspace = pathname.startsWith("/papers/");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -90,8 +89,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         : "Connecting";
 
   return (
-    <WorkbenchProvider>
-      <div className="min-h-screen">
+    <div className="min-h-screen">
         <aside
           className={`fixed inset-y-0 left-0 z-30 flex w-[248px] flex-col border-r border-zinc-800/80 bg-[#0c0c0e]/95 px-4 py-5 backdrop-blur-xl transition-transform lg:translate-x-0 ${
             mobileNavOpen ? "translate-x-0" : "-translate-x-full"
@@ -236,7 +234,13 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               </button>
             </div>
           </header>
-          <main className="mx-auto min-h-[calc(100vh-62px)] max-w-[1440px] px-5 py-8 sm:px-8 lg:px-10">
+          <main
+            className={
+              isPaperWorkspace
+                ? "h-[calc(100vh-62px)] min-h-0 overflow-y-auto p-0 lg:overflow-hidden"
+                : "mx-auto min-h-[calc(100vh-62px)] max-w-[1440px] px-5 py-8 sm:px-8 lg:px-10"
+            }
+          >
             {children}
           </main>
         </div>
@@ -278,8 +282,6 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             </form>
           </div>
         )}
-        <PaperWorkbench />
-      </div>
-    </WorkbenchProvider>
+    </div>
   );
 }

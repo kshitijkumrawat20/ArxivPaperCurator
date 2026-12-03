@@ -5,14 +5,14 @@ import {
   FlaskConical,
   Loader2,
   Sparkles,
-  X,
 } from "lucide-react";
 import { useState } from "react";
 import { PaperCard } from "@/components/paper-card";
+import { ErrorBanner, ProgressList } from "@/components/request-status";
 import {
   ApiError,
   matchProject,
-  type PaperPreview,
+  type ProjectMatchRequest,
   type ProjectMatchResponse,
 } from "@/lib/api";
 
@@ -85,21 +85,25 @@ export default function ProjectMatcherPage() {
     );
   }
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function buildRequest(): ProjectMatchRequest {
+    return {
+      project_title: title.trim() || null,
+      project_description: description.trim(),
+      technologies: splitList(technologies),
+      research_interests: splitList(interests),
+      categories,
+      date_from: dateFrom || null,
+      date_to: dateTo || null,
+      top_k: topK,
+    };
+  }
+
+  async function runMatch(payload: ProjectMatchRequest) {
     setLoading(true);
     setError(null);
+    setResponse(null);
     try {
-      const result = await matchProject({
-        project_title: title.trim() || null,
-        project_description: description.trim(),
-        technologies: splitList(technologies),
-        research_interests: splitList(interests),
-        categories,
-        date_from: dateFrom || null,
-        date_to: dateTo || null,
-        top_k: topK,
-      });
+      const result = await matchProject(payload);
       setResponse(result);
     } catch (requestError) {
       setError(
@@ -111,6 +115,11 @@ export default function ProjectMatcherPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runMatch(buildRequest());
   }
 
   return (
@@ -265,9 +274,13 @@ export default function ProjectMatcherPage() {
           </div>
 
           {error && (
-            <div className="mt-4 flex items-start gap-2 rounded-lg border border-rose-400/15 bg-rose-400/[0.05] p-3 text-[11px] text-rose-200/80">
-              <X size={13} className="mt-0.5 shrink-0" />
-              {error}
+            <div className="mt-4">
+              <ErrorBanner
+                title="Project matching failed"
+                message={error}
+                onRetry={() => void runMatch(buildRequest())}
+                retryLabel="Retry matching"
+              />
             </div>
           )}
 
@@ -307,7 +320,23 @@ export default function ProjectMatcherPage() {
         </form>
 
         <section>
-          {response ? (
+          {loading ? (
+            <div className="surface-card flex min-h-[450px] flex-col justify-center rounded-xl p-8">
+              <div className="mx-auto w-full max-w-sm">
+                <div className="mb-5 flex items-center gap-2 text-sm font-medium text-zinc-200">
+                  <Sparkles size={15} className="text-indigo-300" />
+                  Mapping your project to papers
+                </div>
+                <ProgressList
+                  steps={[
+                    { label: "Validating the project profile", state: "complete" },
+                    { label: "Searching ranked paper metadata", state: "active" },
+                    { label: "Receiving match signals and evidence", state: "pending" },
+                  ]}
+                />
+              </div>
+            </div>
+          ) : response ? (
             <>
               <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                 <div>

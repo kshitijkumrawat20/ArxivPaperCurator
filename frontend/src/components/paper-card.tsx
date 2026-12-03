@@ -1,8 +1,8 @@
 "use client";
 
 import { ArrowUpRight, FileText } from "lucide-react";
+import Link from "next/link";
 import type { PaperPreview } from "@/lib/api";
-import { usePaperWorkbench } from "@/components/workbench-context";
 
 function getAuthors(authors: PaperPreview["authors"]): string {
   if (!authors) return "Unknown authors";
@@ -26,16 +26,14 @@ export function PaperCard({
   paper,
   index,
 }: Readonly<{ paper: PaperPreview; index?: number }>) {
-  const { openPaper } = usePaperWorkbench();
   const categories = paper.categories ?? [];
   const signals = paper.match_signals ?? [];
   const score = getScore(paper);
 
   return (
-    <button
-      type="button"
-      onClick={() => openPaper(paper)}
-      className="surface-card group focus-ring w-full rounded-xl p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-zinc-700 hover:bg-zinc-900/90"
+    <Link
+      href={`/papers/${encodeURIComponent(paper.arxiv_id)}`}
+      className="surface-card group focus-ring block w-full rounded-xl p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-zinc-700 hover:bg-zinc-900/90"
     >
       <div className="mb-3 flex items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-2 text-[11px] text-zinc-500">
@@ -100,6 +98,6 @@ export function PaperCard({
           {signals[0].evidence_excerpt}
         </div>
       )}
-    </button>
+    </Link>
   );
 }

@@ -1,0 +1,1466 @@
+"use client";
+
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowUpRight,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Clipboard,
+  FileText,
+  Loader2,
+  MessageSquareText,
+  PanelTop,
+  Search,
+  Sparkles,
+  ThumbsDown,
+  ThumbsUp,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MarkdownContent } from "@/components/markdown-content";
+import { PaperCard } from "@/components/paper-card";
+import { ErrorBanner, ProgressList } from "@/components/request-status";
+import {
+  ApiError,
+  askAboutPaper,
+  getDeepDive,
+  getPaper,
+  preparePaper,
+  searchPapers,
+  type DeepDiveResponse,
+  type PaperAskResponse,
+  type PaperPreparationResponse,
+  type PaperResponse,
+  type SearchHit,
+} from "@/lib/api";
+
+type StudioTab = "brief" | "ask" | "related";
+type ReaderMode = "reader" | "pdf";
+type PipelineState = "not-prepared" | "preparing" | "ready" | "error";
+
+interface ParsedSection {
+  title: string;
+  content: string;
+  level: number;
+}
+
+interface AskTurn {
+  id: string;
+  question: string;
+  response?: PaperAskResponse;
+  error?: string;
+}
+
+function getErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  return error instanceof Error ? error.message : "The request could not be completed.";
+}
+
+function valueAsText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(valueAsText).filter(Boolean).join("\n");
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.entries(value)
+      .map(([key, item]) => {
+        const text = valueAsText(item);
+        return text ? `${key}: ${text}` : "";
+      })
+      .filter(Boolean)
+      .join("\n");
+  }
+  return "";
+}
+
+function parseSections(
+  sections: PaperResponse["sections"],
+): ParsedSection[] {
+  return (sections ?? []).map((section, index) => {
+    const titleValue =
+      section.title ?? section.section_title ?? section.heading ?? section.name;
+    const contentValue =
+      section.content ?? section.text ?? section.raw_text ?? section.body;
+    const levelValue = section.level;
+    return {
+      title:
+        typeof titleValue === "string" && titleValue.trim()
+          ? titleValue.trim()
+          : `Section ${index + 1}`,
+      content: valueAsText(contentValue),
+      level: typeof levelValue === "number" ? levelValue : 1,
+    };
+  });
+}
+
+function shortDate(value: string): string {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.valueOf())
+    ? value
+    : new Intl.DateTimeFormat("en", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      }).format(parsed);
+}
+
+function normalizeText(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function HighlightText({
+  text,
+  query,
+}: Readonly<{ text: string; query: string }>) {
+  const needle = query.trim();
+  if (!needle) return <>{text}</>;
+  const index = text.toLowerCase().indexOf(needle.toLowerCase());
+  if (index < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, index)}
+      <mark className="rounded bg-amber-300/20 px-0.5 text-amber-100">
+        {text.slice(index, index + needle.length)}
+      </mark>
+      {text.slice(index + needle.length)}
+    </>
+  );
+}
+
+export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
+  const router = useRouter();
+  const [paper, setPaper] = useState<PaperResponse | null>(null);
+  const [paperLoading, setPaperLoading] = useState(true);
+  const [paperError, setPaperError] = useState<string | null>(null);
+  const [readerMode, setReaderMode] = useState<ReaderMode>("reader");
+  const [studioTab, setStudioTab] = useState<StudioTab>("brief");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [highlightedTarget, setHighlightedTarget] = useState<string | null>(null);
+  const [evidenceNotice, setEvidenceNotice] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const [pipelineState, setPipelineState] =
+    useState<PipelineState>("not-prepared");
+  const [preparation, setPreparation] =
+    useState<PaperPreparationResponse | null>(null);
+  const [pipelinePhase, setPipelinePhase] = useState<
+    "preparing" | "synthesizing" | null
+  >(null);
+  const [preparationError, setPreparationError] = useState<string | null>(null);
+  const [brief, setBrief] = useState<DeepDiveResponse | null>(null);
+  const [briefError, setBriefError] = useState<string | null>(null);
+
+  const [askInput, setAskInput] = useState("");
+  const [askTurns, setAskTurns] = useState<AskTurn[]>([]);
+  const [askLoading, setAskLoading] = useState(false);
+
+  const [chunkHits, setChunkHits] = useState<SearchHit[]>([]);
+  const [chunksLoading, setChunksLoading] = useState(false);
+  const [chunksError, setChunksError] = useState<string | null>(null);
+  const [relatedHits, setRelatedHits] = useState<SearchHit[]>([]);
+  const [relatedLoading, setRelatedLoading] = useState(false);
+  const [relatedError, setRelatedError] = useState<string | null>(null);
+
+  const readerRef = useRef<HTMLDivElement | null>(null);
+  const askEndRef = useRef<HTMLDivElement | null>(null);
+  const highlightTimeoutRef = useRef<number | null>(null);
+
+  const sections = useMemo(
+    () => parseSections(paper?.sections),
+    [paper?.sections],
+  );
+  const pdfUrl = `https://arxiv.org/pdf/${encodeURIComponent(arxivId)}.pdf`;
+
+  const loadPaper = useCallback(
+    async (signal?: AbortSignal) => {
+      setPaperLoading(true);
+      setPaperError(null);
+      try {
+        const result = await getPaper(arxivId, signal);
+        setPaper(result);
+      } catch (error) {
+        if (signal?.aborted) return;
+        setPaperError(getErrorMessage(error));
+        setPaper(null);
+      } finally {
+        if (!signal?.aborted) setPaperLoading(false);
+      }
+    },
+    [arxivId],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadPaper(controller.signal);
+    return () => controller.abort();
+  }, [loadPaper]);
+
+  const loadChunks = useCallback(
+    async (source: PaperResponse, signal?: AbortSignal) => {
+      setChunksLoading(true);
+      setChunksError(null);
+      try {
+        const response = await searchPapers(
+          {
+            query: source.title.slice(0, 500),
+            size: 100,
+            from: 0,
+            use_hybrid: false,
+          },
+          signal,
+        );
+        setChunkHits(
+          response.hits.filter((hit) => hit.arxiv_id === source.arxiv_id),
+        );
+      } catch (error) {
+        if (signal?.aborted) return;
+        setChunksError(getErrorMessage(error));
+        setChunkHits([]);
+      } finally {
+        if (!signal?.aborted) setChunksLoading(false);
+      }
+    },
+    [],
+  );
+
+  const loadRelated = useCallback(
+    async (source: PaperResponse, signal?: AbortSignal) => {
+      setRelatedLoading(true);
+      setRelatedError(null);
+      const query = `${source.title}\n${source.abstract}`.slice(0, 500);
+      try {
+        const response = await searchPapers(
+          { query, size: 25, from: 0, use_hybrid: true },
+          signal,
+        );
+        const seen = new Set([source.arxiv_id]);
+        setRelatedHits(
+          response.hits
+            .filter((hit) => {
+              if (seen.has(hit.arxiv_id)) return false;
+              seen.add(hit.arxiv_id);
+              return true;
+            })
+            .slice(0, 5),
+        );
+      } catch (error) {
+        if (signal?.aborted) return;
+        setRelatedError(getErrorMessage(error));
+        setRelatedHits([]);
+      } finally {
+        if (!signal?.aborted) setRelatedLoading(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!paper) return;
+    const controller = new AbortController();
+    void loadChunks(paper, controller.signal);
+    void loadRelated(paper, controller.signal);
+    return () => controller.abort();
+  }, [paper, loadChunks, loadRelated]);
+
+  useEffect(() => {
+    askEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [askTurns, askLoading]);
+
+  useEffect(
+    () => () => {
+      if (highlightTimeoutRef.current !== null) {
+        window.clearTimeout(highlightTimeoutRef.current);
+      }
+    },
+    [],
+  );
+
+  async function copyArxivId() {
+    try {
+      await navigator.clipboard.writeText(arxivId);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setEvidenceNotice("Clipboard access is unavailable in this browser.");
+    }
+  }
+
+  async function performPreparation(): Promise<boolean> {
+    setPipelineState("preparing");
+    setPreparationError(null);
+    try {
+      const result = await preparePaper(arxivId);
+      setPreparation(result);
+      if (!result.parsed || !result.indexed) {
+        setPipelineState("error");
+        setPreparationError(
+          result.parsed
+            ? "The PDF is parsed, but its chunks are not indexed yet. Retry preparation to finish indexing."
+            : "The PDF has not been parsed. Retry preparation to download and parse the paper.",
+        );
+        return false;
+      }
+      setPipelineState("ready");
+      setPreparationError(null);
+      if (paper) {
+        const controller = new AbortController();
+        void loadChunks(paper, controller.signal);
+      }
+      return true;
+    } catch (error) {
+      setPipelineState("error");
+      setPreparationError(getErrorMessage(error));
+      return false;
+    }
+  }
+
+  async function handlePrepare() {
+    setPipelinePhase("preparing");
+    await performPreparation();
+    setPipelinePhase(null);
+  }
+
+  async function generateBrief() {
+    setStudioTab("brief");
+    setBriefError(null);
+    if (pipelineState !== "ready") {
+      setPipelinePhase("preparing");
+      const prepared = await performPreparation();
+      if (!prepared) {
+        setPipelinePhase(null);
+        return;
+      }
+    }
+    setPipelinePhase("synthesizing");
+    try {
+      const result = await getDeepDive(arxivId);
+      setBrief(result);
+      setBriefError(null);
+    } catch (error) {
+      setBriefError(getErrorMessage(error));
+    } finally {
+      setPipelinePhase(null);
+    }
+  }
+
+  async function submitQuestion(question = askInput) {
+    const normalized = question.trim();
+    if (!normalized || askLoading) return;
+    const turnId = `ask-${Date.now()}`;
+    setAskInput("");
+    setAskLoading(true);
+    setAskTurns((current) => [
+      ...current,
+      { id: turnId, question: normalized },
+    ]);
+    try {
+      const response = await askAboutPaper(arxivId, {
+        query: normalized,
+        top_k: 5,
+        use_hybrid: true,
+      });
+      setAskTurns((current) =>
+        current.map((turn) =>
+          turn.id === turnId ? { ...turn, response } : turn,
+        ),
+      );
+    } catch (error) {
+      const message = getErrorMessage(error);
+      setAskTurns((current) =>
+        current.map((turn) =>
+          turn.id === turnId ? { ...turn, error: message } : turn,
+        ),
+      );
+    } finally {
+      setAskLoading(false);
+    }
+  }
+
+  async function retryQuestion(turnId: string, question: string) {
+    if (askLoading) return;
+    setAskTurns((current) =>
+      current.map((turn) =>
+        turn.id === turnId
+          ? { ...turn, error: undefined, response: undefined }
+          : turn,
+      ),
+    );
+    setAskLoading(true);
+    try {
+      const response = await askAboutPaper(arxivId, {
+          query: question,
+          top_k: 5,
+          use_hybrid: true,
+      });
+      setAskTurns((current) =>
+          current.map((turn) =>
+            turn.id === turnId ? { ...turn, response, error: undefined } : turn,
+          ),
+      );
+    } catch (error) {
+      const message = getErrorMessage(error);
+      setAskTurns((current) =>
+          current.map((turn) =>
+            turn.id === turnId ? { ...turn, error: message } : turn,
+          ),
+      );
+    } finally {
+      setAskLoading(false);
+    }
+  }
+
+  function focusEvidence(reference: {
+    chunk_id?: string | null;
+    chunk_index?: number | null;
+    section_name?: string | null;
+    section_title?: string | null;
+    excerpt: string;
+  }) {
+    const excerptNeedle = normalizeText(reference.excerpt).slice(0, 90);
+    const sectionName = reference.section_name ?? reference.section_title ?? "";
+    const chunkIndex = chunkHits.findIndex(
+      (hit) =>
+        (reference.chunk_id && hit.chunk_id === reference.chunk_id) ||
+        (hit.chunk_text &&
+          excerptNeedle.length > 20 &&
+          normalizeText(hit.chunk_text).includes(excerptNeedle)),
+    );
+    const sectionIndex = sections.findIndex(
+      (section) =>
+        (sectionName &&
+          normalizeText(section.title) === normalizeText(sectionName)) ||
+        (excerptNeedle.length > 20 &&
+          normalizeText(section.content).includes(excerptNeedle)),
+    );
+
+    let target: string | null = null;
+    let targetId: string | null = null;
+    if (chunkIndex >= 0) {
+      target = `chunk-${chunkIndex}`;
+      targetId = `reader-chunk-${chunkIndex}`;
+    } else if (sectionIndex >= 0) {
+      target = `section-${sectionIndex}`;
+      targetId = `reader-section-${sectionIndex}`;
+    }
+
+    setReaderMode("reader");
+    setEvidenceNotice(
+      target
+        ? `Showing evidence from ${sectionName || reference.chunk_id || "the paper"}.`
+        : `This excerpt is available as evidence (${reference.chunk_id ?? "paper source"}), but no matching parsed section or search hit was returned.`,
+    );
+    if (!target || !targetId) return;
+
+    setHighlightedTarget(target);
+    setSearchTerm(reference.excerpt.split(/\s+/).slice(0, 5).join(" "));
+    if (highlightTimeoutRef.current !== null) {
+      window.clearTimeout(highlightTimeoutRef.current);
+    }
+    highlightTimeoutRef.current = window.setTimeout(
+      () => setHighlightedTarget(null),
+      5000,
+    );
+    window.setTimeout(
+      () =>
+        document
+          .getElementById(targetId)
+          ?.scrollIntoView({ behavior: "smooth", block: "center" }),
+      50,
+    );
+  }
+
+  function dismissEvidenceNotice() {
+    setEvidenceNotice(null);
+  }
+
+  const ready = pipelineState === "ready";
+  const preparationSteps = [
+    {
+      label: "Fetch PDF and parse sections with Docling",
+      state:
+        ready || Boolean(preparation?.parsed && pipelinePhase !== "preparing")
+          ? ("complete" as const)
+          : pipelinePhase === "preparing"
+            ? ("active" as const)
+            : ("pending" as const),
+    },
+    {
+      label: "Index full-text chunks",
+      state: ready
+        ? ("complete" as const)
+        : pipelinePhase === "preparing" && preparation?.parsed
+          ? ("active" as const)
+          : ("pending" as const),
+    },
+    {
+      label: "Synthesize structured brief",
+      state: brief
+        ? ("complete" as const)
+        : pipelinePhase === "synthesizing"
+          ? ("active" as const)
+          : ("pending" as const),
+    },
+  ];
+
+  const tabs: Array<{ id: StudioTab; label: string; icon: typeof Sparkles }> = [
+    { id: "brief", label: "Deep Dive", icon: Sparkles },
+    { id: "ask", label: "Ask This Paper", icon: MessageSquareText },
+    { id: "related", label: "Related Corpus", icon: Search },
+  ];
+
+  return (
+    <div className="flex h-full min-h-[calc(100vh-62px)] flex-col bg-[#09090b]">
+      <div className="sticky top-0 z-20 flex min-h-[62px] flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#09090b]/95 px-4 py-2.5 backdrop-blur-xl sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              const sameOriginReferrer =
+                document.referrer &&
+                new URL(document.referrer).origin === window.location.origin;
+              if (window.history.length > 1 && sameOriginReferrer) router.back();
+              else router.push("/");
+            }}
+            className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-xs text-zinc-500 transition hover:bg-zinc-800/70 hover:text-zinc-200"
+          >
+            <ArrowLeft size={14} /> <span className="hidden sm:inline">Back</span>
+          </button>
+          <span className="hidden h-5 w-px bg-zinc-800 sm:block" />
+          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 font-mono text-[11px] text-zinc-300">
+            <span className="text-zinc-600">arXiv:</span>
+            <span className="truncate">{arxivId}</span>
+            <button
+              type="button"
+              onClick={() => void copyArxivId()}
+              aria-label="Copy arXiv ID"
+              title={copied ? "Copied" : "Copy arXiv ID"}
+              className="ml-1 rounded p-0.5 text-zinc-600 hover:text-zinc-200"
+            >
+              {copied ? <Check size={12} /> : <Clipboard size={12} />}
+            </button>
+          </span>
+          <a
+            href={paper?.pdf_url || pdfUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="focus-ring inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] text-zinc-500 transition hover:text-zinc-200"
+          >
+            <span className="hidden sm:inline">Open PDF</span>
+            <span className="sm:hidden">PDF</span>
+            <ArrowUpRight size={12} />
+          </a>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handlePrepare()}
+            disabled={pipelineState === "preparing" || paperLoading || !paper}
+            title={
+              pipelineState === "ready"
+                ? "Check preparation and indexing status"
+                : "Prepare and index this paper"
+            }
+            className={`focus-ring inline-flex items-center rounded-full border px-2.5 py-1.5 text-[10px] transition disabled:cursor-wait disabled:opacity-70 ${
+              pipelineState === "ready"
+                ? "border-emerald-400/20 bg-emerald-400/[0.06] text-emerald-200 hover:bg-emerald-400/[0.1]"
+                : pipelineState === "error"
+                  ? "border-rose-400/20 bg-rose-400/[0.06] text-rose-200 hover:bg-rose-400/[0.1]"
+                  : pipelineState === "preparing"
+                    ? "border-indigo-300/20 bg-indigo-300/[0.06] text-indigo-100"
+                    : "border-zinc-800 bg-zinc-900/60 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
+            }`}
+          >
+            <span
+              className={`mr-1.5 mt-[3px] h-1.5 w-1.5 rounded-full ${
+                pipelineState === "ready"
+                  ? "bg-emerald-300"
+                  : pipelineState === "error"
+                    ? "bg-rose-300"
+                    : pipelineState === "preparing"
+                      ? "pulse-soft bg-indigo-300"
+                      : "bg-zinc-600"
+              }`}
+            />
+            {pipelineState === "ready"
+              ? `Indexed & Ready${preparation ? ` · ${preparation.chunks_indexed} chunks` : ""}`
+              : pipelineState === "preparing"
+                ? "Fetching & Parsing PDF"
+                : pipelineState === "error"
+                  ? "Preparation needs retry"
+                  : "Not Prepared"}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1.22fr)_minmax(390px,1fr)] lg:overflow-hidden">
+        <section
+          ref={readerRef}
+          aria-label="Paper reader"
+          className="min-h-[60vh] overflow-y-auto border-b border-zinc-800/80 px-5 py-6 scrollbar-thin sm:px-8 lg:min-h-0 lg:border-b-0 lg:px-9 lg:py-8"
+        >
+          {paperLoading && (
+            <div className="surface-card flex min-h-48 items-center justify-center rounded-xl">
+              <div className="flex items-center gap-3 text-xs text-zinc-500">
+                <Loader2 size={16} className="animate-spin text-indigo-300" />
+                Loading paper record...
+              </div>
+            </div>
+          )}
+          {paperError && (
+            <div className="mx-auto max-w-3xl pt-12">
+              <ErrorBanner
+                title="Paper details could not be loaded"
+                message={paperError}
+                onRetry={() => void loadPaper()}
+                retryLabel="Retry loading paper"
+              />
+            </div>
+          )}
+          {paper && (
+            <article className="mx-auto max-w-[860px]">
+              <div className="mb-5 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/15 bg-indigo-400/[0.055] px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-indigo-200/80">
+                  <BookOpen size={11} /> Research paper
+                </span>
+                {paper.pdf_processed && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/15 bg-emerald-400/[0.04] px-2 py-1 text-[9px] text-emerald-200/80">
+                    <Check size={10} /> PDF parsed
+                  </span>
+                )}
+              </div>
+              <h1 className="max-w-[780px] text-[26px] font-semibold leading-[1.24] tracking-[-0.035em] text-zinc-50 sm:text-[34px]">
+                {paper.title}
+              </h1>
+              <div className="mt-4 text-[13px] leading-relaxed text-zinc-300">
+                {paper.authors.join(", ")}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-600">
+                <span>{shortDate(paper.published_date)}</span>
+                {paper.parser_used && (
+                  <>
+                    <span className="text-zinc-800">·</span>
+                    <span>Parsed with {paper.parser_used}</span>
+                  </>
+                )}
+                {paper.pdf_processing_date && (
+                  <>
+                    <span className="text-zinc-800">·</span>
+                    <span>Processed {shortDate(paper.pdf_processing_date)}</span>
+                  </>
+                )}
+              </div>
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {paper.categories.map((category) => (
+                  <span
+                    key={category}
+                    className="rounded-md border border-zinc-800 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-500"
+                  >
+                    {category}
+                  </span>
+                ))}
+              </div>
+
+              {preparationError && (
+                <div className="mt-5">
+                  <ErrorBanner
+                    title="Paper preparation did not finish"
+                    message={preparationError}
+                    onRetry={() => void handlePrepare()}
+                    retryLabel="Retry preparation"
+                  />
+                </div>
+              )}
+
+              <div className="mt-7 border-y border-zinc-800/80 py-5">
+                <div className="mb-2 flex items-center justify-between">
+                  <h2 className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500">
+                    Abstract
+                  </h2>
+                  <span className="font-mono text-[9px] text-zinc-700">
+                    {paper.abstract.length.toLocaleString()} chars
+                  </span>
+                </div>
+                <p className="text-[13px] leading-[1.9] text-zinc-300">
+                  <HighlightText text={paper.abstract} query={searchTerm} />
+                </p>
+              </div>
+
+              <div className="sticky top-0 z-10 -mx-5 mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#09090b]/95 px-5 py-3 backdrop-blur-xl sm:-mx-8 sm:px-8 lg:-mx-9 lg:px-9">
+                <div>
+                  <h2 className="text-sm font-medium text-zinc-200">
+                    Paper reader
+                  </h2>
+                  <p className="mt-0.5 text-[10px] text-zinc-600">
+                    Parsed content and indexed retrieval hits
+                  </p>
+                </div>
+                <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950/80 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setReaderMode("reader")}
+                    className={`focus-ring inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[10px] transition ${
+                      readerMode === "reader"
+                        ? "bg-zinc-800 text-zinc-100"
+                        : "text-zinc-500 hover:text-zinc-300"
+                    }`}
+                  >
+                    <FileText size={11} /> Structured reader
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReaderMode("pdf")}
+                    className={`focus-ring inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[10px] transition ${
+                      readerMode === "pdf"
+                        ? "bg-zinc-800 text-zinc-100"
+                        : "text-zinc-500 hover:text-zinc-300"
+                    }`}
+                  >
+                    <PanelTop size={11} /> PDF preview
+                  </button>
+                </div>
+              </div>
+
+              {evidenceNotice && (
+                <div className="mt-4 flex items-center gap-2 rounded-lg border border-amber-300/15 bg-amber-300/[0.05] px-3 py-2.5 text-[10px] text-amber-100/75">
+                  <Sparkles size={12} className="shrink-0" />
+                  <span className="flex-1">{evidenceNotice}</span>
+                  <button
+                    type="button"
+                    onClick={dismissEvidenceNotice}
+                    aria-label="Dismiss evidence notice"
+                    className="text-amber-100/50 hover:text-amber-100"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+
+              {readerMode === "pdf" ? (
+                <div className="mt-4 h-[70vh] min-h-[500px] overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
+                  <iframe
+                    title={`PDF preview for ${paper.title}`}
+                    src={pdfUrl}
+                    className="h-full w-full border-0 bg-white"
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="mt-4 flex items-center gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/50 px-3 py-2">
+                    <Search size={13} className="shrink-0 text-zinc-600" />
+                    <input
+                      value={searchTerm}
+                      onChange={(event) => setSearchTerm(event.target.value)}
+                      placeholder="Highlight a keyword or phrase in this paper..."
+                      aria-label="Highlight text in paper"
+                      className="min-w-0 flex-1 bg-transparent text-[11px] text-zinc-300 outline-none placeholder:text-zinc-700"
+                    />
+                    {searchTerm && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchTerm("")}
+                        className="text-[10px] text-zinc-600 hover:text-zinc-300"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="mt-5 space-y-4">
+                    {sections.length > 0 ? (
+                      sections.map((section, index) => {
+                        const target = `section-${index}`;
+                        const active = highlightedTarget === target;
+                        return (
+                          <section
+                            id={`reader-section-${index}`}
+                            key={`${index}-${section.title}`}
+                            className={`scroll-mt-24 rounded-xl border p-4 transition-colors ${
+                              active
+                                ? "border-amber-300/40 bg-amber-300/[0.055]"
+                                : "border-zinc-800/70 bg-zinc-900/25"
+                            }`}
+                          >
+                            <div className="mb-3 flex items-center justify-between gap-3">
+                              <h3
+                                className="text-sm font-semibold text-zinc-200"
+                                style={{
+                                  paddingLeft: `${Math.min(section.level - 1, 3) * 8}px`,
+                                }}
+                              >
+                                {section.title}
+                              </h3>
+                              <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-zinc-700">
+                                Section {String(index + 1).padStart(2, "0")}
+                              </span>
+                            </div>
+                            <div className="whitespace-pre-wrap text-[12px] leading-[1.9] text-zinc-400">
+                              <HighlightText
+                                text={section.content || "No parsed section text is available."}
+                                query={searchTerm}
+                              />
+                            </div>
+                          </section>
+                        );
+                      })
+                    ) : paper.raw_text ? (
+                      <section
+                        id="reader-section-0"
+                        className="rounded-xl border border-zinc-800/70 bg-zinc-900/25 p-4"
+                      >
+                        <h3 className="mb-3 text-sm font-semibold text-zinc-200">
+                          Extracted full text
+                        </h3>
+                        <div className="whitespace-pre-wrap text-[12px] leading-[1.9] text-zinc-400">
+                          <HighlightText text={paper.raw_text} query={searchTerm} />
+                        </div>
+                      </section>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-zinc-800 p-6 text-center">
+                        <FileText size={18} className="mx-auto text-zinc-700" />
+                        <p className="mt-2 text-xs text-zinc-500">
+                          Parsed sections are not available yet.
+                        </p>
+                        <p className="mt-1 text-[10px] text-zinc-700">
+                          Prepare the PDF to extract its full text with Docling.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <section className="mt-8 border-t border-zinc-800/80 pt-5">
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-sm font-medium text-zinc-200">
+                          Indexed chunks
+                        </h2>
+                        <p className="mt-1 text-[10px] text-zinc-600">
+                          Search hits for this paper, filtered by its arXiv ID
+                        </p>
+                      </div>
+                      <span className="rounded-full border border-zinc-800 px-2 py-1 font-mono text-[9px] text-zinc-600">
+                        {chunkHits.length} hits
+                      </span>
+                    </div>
+                    {chunksLoading ? (
+                      <div className="rounded-xl border border-zinc-800/70 bg-zinc-950/40 p-4">
+                        <ProgressList
+                          steps={[
+                            {
+                              label: "Searching the chunk index for this paper",
+                              state: "active",
+                            },
+                            {
+                              label: "Filtering hits to this arXiv ID",
+                              state: "pending",
+                            },
+                          ]}
+                        />
+                      </div>
+                    ) : chunksError ? (
+                      <ErrorBanner
+                        title="Indexed chunks could not be loaded"
+                        message={chunksError}
+                        onRetry={() => {
+                          if (paper) void loadChunks(paper);
+                        }}
+                        retryLabel="Retry chunk search"
+                      />
+                    ) : chunkHits.length > 0 ? (
+                      <div className="space-y-2">
+                        {chunkHits.map((hit, index) => {
+                          const target = `chunk-${index}`;
+                          const active = highlightedTarget === target;
+                          return (
+                            <article
+                              id={`reader-chunk-${index}`}
+                              key={hit.chunk_id ?? `${index}-${hit.section_name}`}
+                              className={`scroll-mt-24 rounded-lg border p-3 transition-colors ${
+                                active
+                                  ? "border-amber-300/40 bg-amber-300/[0.055]"
+                                  : "border-zinc-800/70 bg-zinc-950/40"
+                              }`}
+                            >
+                              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-mono text-[9px] uppercase tracking-wider text-indigo-200/70">
+                                  Retrieved hit {String(index + 1).padStart(2, "0")}
+                                </span>
+                                <span className="font-mono text-[9px] text-zinc-700">
+                                  {hit.section_name ?? "Section unavailable"}
+                                  {hit.chunk_id ? ` · ${hit.chunk_id}` : ""}
+                                </span>
+                              </div>
+                              <p className="whitespace-pre-wrap text-[11px] leading-[1.8] text-zinc-500">
+                                <HighlightText
+                                  text={hit.chunk_text ?? "Chunk text was not returned by search."}
+                                  query={searchTerm}
+                                />
+                              </p>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-dashed border-zinc-800 px-4 py-5 text-center text-[11px] text-zinc-600">
+                        No matching indexed chunk hits were returned for this paper.
+                        Prepare or re-index it to make full-text retrieval available.
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+            </article>
+          )}
+        </section>
+
+        <aside
+          aria-label="AI research studio"
+          className="flex min-h-[650px] flex-col bg-[#0c0c0f] lg:min-h-0 lg:border-l lg:border-zinc-800/80"
+        >
+          <div className="border-b border-zinc-800/80 px-5 pt-5 sm:px-6">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <div className="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.16em] text-indigo-200/65">
+                  <Sparkles size={12} /> AI research studio
+                </div>
+                <h2 className="mt-1 text-sm font-medium text-zinc-100">
+                  Explore this paper
+                </h2>
+              </div>
+              <span className="rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-1 font-mono text-[9px] text-zinc-600">
+                PAPER-SCOPED
+              </span>
+            </div>
+            <div className="flex gap-1 overflow-x-auto">
+              {tabs.map(({ id, label, icon: Icon }) => (
+                <button
+                  type="button"
+                  key={id}
+                  onClick={() => setStudioTab(id)}
+                  className={`focus-ring flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-[10px] transition ${
+                    studioTab === id
+                      ? "border-indigo-300 text-zinc-100"
+                      : "border-transparent text-zinc-600 hover:text-zinc-300"
+                  }`}
+                >
+                  <Icon size={12} />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+            {paperLoading && (
+              <div className="flex min-h-40 items-center justify-center text-xs text-zinc-600">
+                Loading research workspace...
+              </div>
+            )}
+            {paperError && !paperLoading && (
+              <ErrorBanner
+                title="Paper unavailable"
+                message={paperError}
+                onRetry={() => void loadPaper()}
+                retryLabel="Reload paper"
+              />
+            )}
+            {paper && studioTab === "brief" && (
+              <div className="space-y-4">
+                {!brief && (
+                  <div className="rounded-xl border border-indigo-300/15 bg-gradient-to-br from-indigo-400/[0.075] to-emerald-400/[0.025] p-4">
+                    <div className="mb-2 flex items-center gap-2 text-xs font-medium text-zinc-100">
+                      <Sparkles size={14} className="text-indigo-200" />
+                      Evidence-grounded Deep Dive
+                    </div>
+                    <p className="mb-4 text-[11px] leading-relaxed text-zinc-500">
+                      Synthesize the paper&apos;s contributions, methods,
+                      limitations, and evidence gaps. Preparation and indexing
+                      run automatically when needed.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void generateBrief()}
+                      disabled={pipelinePhase !== null}
+                      className="focus-ring inline-flex items-center gap-2 rounded-lg bg-indigo-300 px-3 py-2.5 text-[11px] font-semibold text-indigo-950 transition hover:bg-indigo-200 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {pipelinePhase ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <Sparkles size={13} />
+                      )}
+                      {pipelinePhase === "preparing"
+                        ? "Prepare & index paper..."
+                        : pipelinePhase === "synthesizing"
+                          ? "Synthesizing brief..."
+                          : pipelineState === "ready"
+                            ? "Generate Deep Dive"
+                            : "Prepare & Generate Deep Dive"}
+                    </button>
+                  </div>
+                )}
+
+                {(pipelinePhase || preparationError || briefError) && (
+                  <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-4">
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <h3 className="text-[11px] font-medium text-zinc-300">
+                        {pipelinePhase === "synthesizing"
+                          ? "Building your evidence brief"
+                          : pipelinePhase === "preparing"
+                            ? "Preparing the paper"
+                            : "Research workflow"}
+                      </h3>
+                      <span className="font-mono text-[9px] text-zinc-600">
+                        {brief?.cached ? "CACHED" : "LIVE"}
+                      </span>
+                    </div>
+                    <ProgressList steps={preparationSteps} />
+                  </div>
+                )}
+
+                {preparationError && (
+                  <ErrorBanner
+                    title="Could not prepare paper"
+                    message={preparationError}
+                    onRetry={() => void generateBrief()}
+                    retryLabel="Retry prepare & generate"
+                  />
+                )}
+                {briefError && (
+                  <ErrorBanner
+                    title="Deep Dive generation failed"
+                    message={briefError}
+                    onRetry={() => void generateBrief()}
+                    retryLabel="Retry Deep Dive"
+                  />
+                )}
+
+                {brief && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between rounded-lg border border-emerald-400/15 bg-emerald-400/[0.045] px-3 py-2.5">
+                      <div className="flex items-center gap-2 text-[10px] text-emerald-100/80">
+                        <CheckCircle2 size={13} />
+                        {brief.cached ? "Compatible cached brief" : "Brief generated"}
+                      </div>
+                      <span className="font-mono text-[9px] text-zinc-600">
+                        {brief.chunks_used} evidence chunks
+                      </span>
+                    </div>
+
+                    <section className="rounded-xl border border-indigo-300/15 bg-gradient-to-br from-indigo-300/[0.075] to-transparent p-4">
+                      <div className="mb-2 font-mono text-[9px] uppercase tracking-[0.14em] text-indigo-200/70">
+                        Executive Summary
+                      </div>
+                      <MarkdownContent className="text-[12px] leading-relaxed">
+                        {brief.brief.executive_summary}
+                      </MarkdownContent>
+                    </section>
+
+                    <StudioCard title="Key Contributions" accent="emerald">
+                      <ul className="space-y-2">
+                        {brief.brief.key_contributions.map((item, index) => (
+                          <li
+                            key={`${index}-${item}`}
+                            className="flex gap-2.5 text-[11px] leading-relaxed text-zinc-300"
+                          >
+                            <span className="mt-0.5 font-mono text-[9px] text-emerald-300/60">
+                              {String(index + 1).padStart(2, "0")}
+                            </span>
+                            <MarkdownContent>{item}</MarkdownContent>
+                          </li>
+                        ))}
+                      </ul>
+                    </StudioCard>
+
+                    <StudioCard title="Methodology">
+                      <MarkdownContent>{brief.brief.methodology}</MarkdownContent>
+                    </StudioCard>
+
+                    <StudioCard title="Experimental Results">
+                      <MarkdownContent>
+                        {brief.brief.experimental_results}
+                      </MarkdownContent>
+                    </StudioCard>
+
+                    <StudioCard title="Limitations" accent="amber">
+                      <div className="space-y-3">
+                        <div>
+                          <div className="mb-1.5 text-[9px] uppercase tracking-wider text-zinc-600">
+                            Author-stated
+                          </div>
+                          <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400 marker:text-amber-200/60">
+                            {brief.brief.author_stated_limitations.map((item, index) => (
+                              <li key={`${index}-${item}`}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div>
+                          <div className="mb-1.5 text-[9px] uppercase tracking-wider text-zinc-600">
+                            System-inferred caveats
+                          </div>
+                          <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400 marker:text-amber-200/60">
+                            {brief.brief.system_inferred_caveats.map((item, index) => (
+                              <li key={`${index}-${item}`}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </StudioCard>
+
+                    <div className="rounded-xl border border-amber-300/20 bg-gradient-to-br from-amber-300/[0.075] to-emerald-300/[0.025] p-4">
+                      <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-amber-100/85">
+                        <AlertCircle size={13} /> Information Gaps
+                      </div>
+                      <ul className="list-disc space-y-1.5 pl-4 text-[11px] leading-relaxed text-zinc-300 marker:text-amber-200/60">
+                        {brief.brief.information_gaps.map((item, index) => (
+                          <li key={`${index}-${item}`}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <StudioCard title="Practical Engineering Takeaways">
+                      <div className="space-y-2">
+                        {brief.brief.practical_engineering_takeaways.map(
+                          (item, index) => (
+                            <div
+                              key={`${index}-${item.takeaway}`}
+                              className="rounded-lg border border-zinc-800/70 bg-zinc-950/50 p-3"
+                            >
+                              <MarkdownContent>{item.takeaway}</MarkdownContent>
+                              <span className="mt-2 inline-block font-mono text-[8px] uppercase tracking-wider text-zinc-600">
+                                {item.basis.replaceAll("_", " ")}
+                              </span>
+                            </div>
+                          ),
+                        )}
+                      </div>
+                    </StudioCard>
+
+                    <StudioCard title="Evidence Snippets" accent="indigo">
+                      <p className="mb-3 text-[10px] leading-relaxed text-zinc-600">
+                        Select an excerpt to locate its chunk or parsed section in the reader.
+                      </p>
+                      <div className="space-y-2">
+                        {brief.brief.evidence_references.map((reference) => (
+                          <button
+                            key={reference.chunk_id}
+                            type="button"
+                            onClick={() =>
+                              focusEvidence({
+                                chunk_id: reference.chunk_id,
+                                section_name: reference.section_name,
+                                excerpt: reference.excerpt,
+                              })
+                            }
+                            className="focus-ring w-full rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3 text-left transition hover:border-indigo-300/30 hover:bg-indigo-300/[0.035]"
+                          >
+                            <span className="mb-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[9px] text-indigo-200/60">
+                              <span className="rounded border border-indigo-300/15 px-1.5 py-0.5">
+                                {reference.section_name ?? "Paper evidence"}
+                              </span>
+                              <span>{reference.chunk_id}</span>
+                            </span>
+                            <span className="block text-[10px] leading-relaxed text-zinc-400">
+                              “{reference.excerpt}”
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </StudioCard>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {paper && studioTab === "ask" && (
+              <div className="flex h-full min-h-[500px] flex-col">
+                <div className="mb-4 rounded-lg border border-zinc-800/80 bg-zinc-950/45 p-3 text-[10px] leading-relaxed text-zinc-500">
+                  Answers are grounded only in retrieved chunks from{" "}
+                  <span className="font-mono text-zinc-300">{arxivId}</span>.
+                </div>
+                {askTurns.length === 0 && (
+                  <div className="mb-4 space-y-2">
+                    <div className="text-[9px] font-mono uppercase tracking-[0.13em] text-zinc-600">
+                      Start with a question
+                    </div>
+                    {[
+                      "What problem does this solve and what are the key results?",
+                      "What datasets, baselines, and metrics were evaluated?",
+                      "What limitations or failure modes do the authors note?",
+                    ].map((prompt) => (
+                      <button
+                        type="button"
+                        key={prompt}
+                        onClick={() => void submitQuestion(prompt)}
+                        disabled={askLoading}
+                        className="focus-ring w-full rounded-lg border border-zinc-800/80 bg-zinc-950/30 p-2.5 text-left text-[10px] leading-relaxed text-zinc-500 transition hover:border-zinc-700 hover:text-zinc-300 disabled:opacity-50"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto">
+                  {askTurns.map((turn) => (
+                    <article key={turn.id} className="space-y-3">
+                      <div className="ml-auto max-w-[92%] rounded-xl rounded-tr-sm border border-zinc-700/70 bg-zinc-800/60 px-3 py-2.5 text-[11px] leading-relaxed text-zinc-200">
+                        {turn.question}
+                      </div>
+                      {turn.error && (
+                        <ErrorBanner
+                          title="Paper question failed"
+                          message={turn.error}
+                          onRetry={() => void retryQuestion(turn.id, turn.question)}
+                          retryLabel="Retry question"
+                        />
+                      )}
+                      {turn.response && (
+                        <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-3.5">
+                          <MarkdownContent className="text-[11px]">
+                            {turn.response.answer}
+                          </MarkdownContent>
+                          {turn.response.evidence.length > 0 && (
+                            <div className="mt-4 border-t border-zinc-800/70 pt-3">
+                              <div className="mb-2 text-[9px] font-mono uppercase tracking-wider text-zinc-600">
+                                Evidence · {turn.response.chunks_used} chunks
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {turn.response.evidence.map((item, index) => (
+                                  <button
+                                    type="button"
+                                    key={item.chunk_id ?? `${index}-${item.excerpt}`}
+                                    onClick={() =>
+                                      focusEvidence({
+                                        chunk_id: item.chunk_id,
+                                        chunk_index: item.chunk_index,
+                                        section_title: item.section_title,
+                                        excerpt: item.excerpt,
+                                      })
+                                    }
+                                    title={item.excerpt}
+                                    className="focus-ring inline-flex items-center gap-1 rounded-md border border-indigo-300/15 bg-indigo-300/[0.05] px-2 py-1 font-mono text-[9px] text-indigo-100/75 hover:border-indigo-300/30"
+                                  >
+                                    <FileText size={10} />
+                                    {item.chunk_index !== null &&
+                                    item.chunk_index !== undefined
+                                      ? `Chunk ${String(item.chunk_index).padStart(2, "0")}`
+                                      : item.chunk_id ?? `Evidence ${index + 1}`}
+                                    {item.section_title
+                                      ? ` · ${item.section_title}`
+                                      : ""}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          <div className="mt-3 flex items-center justify-between border-t border-zinc-800/70 pt-2.5">
+                            <span className="text-[9px] text-zinc-700">
+                              Feedback unavailable: this response has no trace ID.
+                            </span>
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                disabled
+                                aria-label="Helpful answer feedback unavailable"
+                                title="This API response does not include a trace_id."
+                                className="rounded p-1 text-zinc-700"
+                              >
+                                <ThumbsUp size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled
+                                aria-label="Not helpful feedback unavailable"
+                                title="This API response does not include a trace_id."
+                                className="rounded p-1 text-zinc-700"
+                              >
+                                <ThumbsDown size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                  {askLoading && (
+                    <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-3.5">
+                      <ProgressList
+                        steps={[
+                          {
+                            label: "Retrieving chunks from this paper",
+                            state: "active",
+                          },
+                          {
+                            label: "Drafting an evidence-grounded answer",
+                            state: "pending",
+                          },
+                        ]}
+                      />
+                    </div>
+                  )}
+                  <div ref={askEndRef} />
+                </div>
+
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submitQuestion();
+                  }}
+                  className="mt-3 flex items-end gap-2 rounded-xl border border-zinc-800 bg-[#111113] p-2 transition focus-within:border-zinc-700"
+                >
+                  <label htmlFor="paper-question" className="sr-only">
+                    Ask this paper
+                  </label>
+                  <textarea
+                    id="paper-question"
+                    rows={1}
+                    value={askInput}
+                    onChange={(event) => setAskInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        void submitQuestion();
+                      }
+                    }}
+                    disabled={askLoading}
+                    placeholder="Ask a question about this paper..."
+                    className="max-h-28 min-h-8 flex-1 resize-y bg-transparent px-2 py-1.5 text-[11px] leading-relaxed text-zinc-200 outline-none placeholder:text-zinc-700 disabled:opacity-50"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!askInput.trim() || askLoading}
+                    aria-label="Submit paper question"
+                    className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-300 text-indigo-950 hover:bg-indigo-200 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-600"
+                  >
+                    {askLoading ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <ArrowUpRight size={14} />
+                    )}
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {paper && studioTab === "related" && (
+              <div>
+                <div className="mb-4 rounded-xl border border-indigo-300/10 bg-indigo-300/[0.035] p-3.5">
+                  <div className="mb-1 flex items-center gap-2 text-[11px] font-medium text-zinc-200">
+                    <Search size={13} className="text-indigo-200" />
+                    Related across the corpus
+                  </div>
+                  <p className="text-[10px] leading-relaxed text-zinc-600">
+                    Hybrid search uses this paper&apos;s title and abstract to find
+                    semantically similar indexed papers.
+                  </p>
+                </div>
+                {relatedLoading ? (
+                  <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/40 p-4">
+                    <ProgressList
+                      steps={[
+                        {
+                          label: "Embedding title and abstract query",
+                          state: "active",
+                        },
+                        {
+                          label: "Searching the indexed paper corpus",
+                          state: "pending",
+                        },
+                        {
+                          label: "Filtering current paper from matches",
+                          state: "pending",
+                        },
+                      ]}
+                    />
+                  </div>
+                ) : relatedError ? (
+                  <ErrorBanner
+                    title="Related papers could not be loaded"
+                    message={relatedError}
+                    onRetry={() => {
+                      if (paper) void loadRelated(paper);
+                    }}
+                    retryLabel="Retry related search"
+                  />
+                ) : relatedHits.length > 0 ? (
+                  <div className="space-y-3">
+                    {relatedHits.map((hit, index) => (
+                      <PaperCard
+                        key={hit.arxiv_id}
+                        index={index}
+                        paper={{
+                          arxiv_id: hit.arxiv_id,
+                          title: hit.title,
+                          abstract: hit.abstract ?? hit.chunk_text ?? undefined,
+                          authors: hit.authors ?? undefined,
+                          published_date: hit.published_date ?? undefined,
+                          pdf_url: hit.pdf_url,
+                          score: hit.score,
+                        }}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center">
+                    <Search size={17} className="mx-auto text-zinc-700" />
+                    <p className="mt-2 text-xs text-zinc-500">
+                      No related corpus papers were returned.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (paper) void loadRelated(paper);
+                      }}
+                      className="mt-2 text-[10px] text-indigo-200/70 hover:text-indigo-100"
+                    >
+                      Retry search
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {pipelinePhase === "preparing" && (
+            <div className="border-t border-zinc-800/80 bg-zinc-950/50 px-5 py-3 sm:px-6">
+              <ProgressList steps={preparationSteps} />
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function StudioCard({
+  title,
+  accent = "zinc",
+  children,
+}: Readonly<{
+  title: string;
+  accent?: "zinc" | "emerald" | "amber" | "indigo";
+  children: React.ReactNode;
+}>) {
+  const accentText = {
+    zinc: "text-zinc-400",
+    emerald: "text-emerald-200/75",
+    amber: "text-amber-100/75",
+    indigo: "text-indigo-200/75",
+  }[accent];
+  return (
+    <section className="rounded-xl border border-zinc-800/80 bg-zinc-950/35 p-3.5">
+      <h3
+        className={`mb-2 font-mono text-[9px] uppercase tracking-[0.14em] ${accentText}`}
+      >
+        {title}
+      </h3>
+      <div className="text-[11px] leading-relaxed text-zinc-400">{children}</div>
+    </section>
+  );
+}

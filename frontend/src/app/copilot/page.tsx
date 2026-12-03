@@ -8,14 +8,15 @@ import {
   ChevronDown,
   CircleHelp,
   Loader2,
-  MessageSquareText,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
   Zap,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { usePaperWorkbench } from "@/components/workbench-context";
+import { MarkdownContent } from "@/components/markdown-content";
+import { ErrorBanner, ProgressList } from "@/components/request-status";
 import {
   ApiError,
   askAgentic,
@@ -32,7 +33,10 @@ interface ChatMessage {
   sources: string[];
   reasoningSteps: string[];
   traceId: string | null;
+  question?: string;
+  mode?: Mode;
   pending?: boolean;
+  error?: string;
   feedback?: -1 | 1;
   feedbackMessage?: string;
 }
@@ -74,19 +78,81 @@ export default function CopilotPage() {
   const [feedbackBusy, setFeedbackBusy] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
-  const { openPaper } = usePaperWorkbench();
+  const busyRef = useRef(false);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages]);
 
+  async function runAnswer(
+    question: string,
+    assistantId: string,
+    requestMode: Mode,
+  ) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    const updateAssistant = (update: (message: ChatMessage) => ChatMessage) => {
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === assistantId ? update(message) : message,
+        ),
+      );
+    };
+
+    updateAssistant((message) => ({
+      ...message,
+      content: "",
+      sources: [],
+      reasoningSteps: [],
+      traceId: null,
+      error: undefined,
+      pending: true,
+    }));
+    try {
+      if (requestMode === "stream") {
+        for await (const event of streamAsk({
+          query: question,
+          top_k: 5,
+          use_hybrid: true,
+        })) {
+          updateAssistant((message) => applyStreamEvent(message, event));
+        }
+        updateAssistant((message) => ({ ...message, pending: false }));
+      } else {
+        const response = await askAgentic({
+          query: question,
+          top_k: 5,
+          use_hybrid: true,
+        });
+        updateAssistant((message) => ({
+          ...message,
+          content: response.answer,
+          sources: response.sources,
+          reasoningSteps: response.reasoning_steps,
+          traceId: response.trace_id,
+          pending: false,
+        }));
+      }
+    } catch (error) {
+      updateAssistant((message) => ({
+        ...message,
+        error: explainError(error),
+        pending: false,
+      }));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
   async function sendQuestion(question = input) {
     const normalized = question.trim();
-    if (!normalized || busy) return;
+    if (!normalized || busyRef.current) return;
     const userId = `user-${Date.now()}`;
     const assistantId = `assistant-${Date.now()}`;
+    const requestMode = mode;
     setInput("");
-    setBusy(true);
     setFeedbackNotice(null);
     setMessages((current) => [
       ...current,
@@ -105,53 +171,12 @@ export default function CopilotPage() {
         sources: [],
         reasoningSteps: [],
         traceId: null,
+        question: normalized,
+        mode: requestMode,
         pending: true,
       },
     ]);
-
-    const updateAssistant = (update: (message: ChatMessage) => ChatMessage) => {
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === assistantId ? update(message) : message,
-        ),
-      );
-    };
-
-    try {
-      if (mode === "stream") {
-        for await (const event of streamAsk({
-          query: normalized,
-          top_k: 5,
-          use_hybrid: true,
-        })) {
-          updateAssistant((message) => applyStreamEvent(message, event));
-        }
-      } else {
-        const response = await askAgentic({
-          query: normalized,
-          top_k: 5,
-          use_hybrid: true,
-        });
-        updateAssistant((message) => ({
-          ...message,
-          content: response.answer,
-          sources: response.sources,
-          reasoningSteps: response.reasoning_steps,
-          traceId: response.trace_id,
-          pending: false,
-        }));
-      }
-    } catch (error) {
-      updateAssistant((message) => ({
-        ...message,
-        content: message.content
-          ? `${message.content}\n\nRequest error: ${explainError(error)}`
-          : `Request error: ${explainError(error)}`,
-        pending: false,
-      }));
-    } finally {
-      setBusy(false);
-    }
+    await runAnswer(normalized, assistantId, requestMode);
   }
 
   async function rateAnswer(message: ChatMessage, score: -1 | 1) {
@@ -296,18 +321,76 @@ export default function CopilotPage() {
                     </p>
                   ) : (
                     <>
-                      {message.content ? (
-                        <div className="whitespace-pre-wrap text-[13px] leading-[1.85] text-zinc-300">
+                      {message.content && (
+                        <MarkdownContent className="text-[13px]">
                           {message.content}
-                          {message.pending && (
-                            <span className="ml-1 inline-block h-4 w-1 animate-pulse bg-indigo-300/80 align-middle" />
-                          )}
+                        </MarkdownContent>
+                      )}
+
+                      {message.pending && (
+                        <div className="mt-3 rounded-lg border border-zinc-800/70 bg-zinc-950/40 p-3">
+                          <ProgressList
+                            steps={
+                              message.mode === "agentic"
+                                ? [
+                                    {
+                                      label: "Running agentic retrieval over the paper corpus",
+                                      state: "active",
+                                    },
+                                    {
+                                      label: "Preparing an evidence-grounded answer",
+                                      state: "pending",
+                                    },
+                                  ]
+                                : [
+                                    {
+                                      label: "Searching the indexed research library",
+                                      state: message.sources.length
+                                        ? "complete"
+                                        : "active",
+                                    },
+                                    {
+                                      label: "Streaming answer from retrieved evidence",
+                                      state: message.content
+                                        ? "active"
+                                        : "pending",
+                                    },
+                                  ]
+                            }
+                          />
                         </div>
-                      ) : (
-                        <div className="flex items-center gap-2 py-1 text-xs text-zinc-500">
-                          <Loader2 size={13} className="animate-spin text-indigo-300" />
-                          {message.pending ? "Searching the research library..." : "No answer returned."}
+                      )}
+                      {message.error && (
+                        <div className="mt-3">
+                          <ErrorBanner
+                            title="Answer generation failed"
+                            message={message.error}
+                            onRetry={
+                              message.question && message.mode
+                                ? () => {
+                                    if (message.question && message.mode) {
+                                      void runAnswer(
+                                        message.question,
+                                        message.id,
+                                        message.mode,
+                                      );
+                                    }
+                                  }
+                                : undefined
+                            }
+                            retryLabel="Retry answer"
+                          />
                         </div>
+                      )}
+                      {!message.pending &&
+                        !message.error &&
+                        !message.content && (
+                          <div className="py-1 text-xs text-zinc-500">
+                            No answer returned.
+                          </div>
+                        )}
+                      {message.pending && message.content && (
+                        <span className="ml-1 inline-block h-4 w-1 animate-pulse bg-indigo-300/80 align-middle" />
                       )}
 
                       {message.reasoningSteps.length > 0 && (
@@ -338,22 +421,14 @@ export default function CopilotPage() {
                           {message.sources.map((source) => {
                             const id = sourcePaperId(source);
                             return id ? (
-                              <button
+                              <Link
                                 key={source}
-                                type="button"
-                                onClick={() =>
-                                  openPaper({
-                                    arxiv_id: id,
-                                    title: `arXiv:${id}`,
-                                    source_url: source,
-                                    pdf_url: source,
-                                  })
-                                }
+                                href={`/papers/${encodeURIComponent(id)}`}
                                 title={source}
                                 className="focus-ring rounded-md border border-zinc-800 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-indigo-200/80 transition hover:border-indigo-400/25 hover:text-indigo-100"
                               >
                                 {sourceLabel(source)}
-                              </button>
+                              </Link>
                             ) : (
                               <a
                                 key={source}
@@ -502,9 +577,7 @@ function applyStreamEvent(
   if ("error" in event) {
     return {
       ...message,
-      content: message.content
-        ? `${message.content}\n\nStream error: ${event.error}`
-        : `Stream error: ${event.error}`,
+      error: event.error,
       pending: false,
     };
   }
