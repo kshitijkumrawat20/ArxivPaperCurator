@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PaperCard } from "@/components/paper-card";
+import { PaperCardSkeleton } from "@/components/skeletons";
 import {
   ApiError,
   discover,
@@ -163,13 +164,19 @@ export default function DiscoverPage() {
           evidence-first workbench.
         </p>
 
-        <div className="mx-auto mt-8 inline-flex rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-1">
+        <div className="relative mx-auto mt-8 grid w-full max-w-[410px] grid-cols-2 rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-1">
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute bottom-1 left-1 h-[calc(100%-8px)] w-[calc(50%-4px)] rounded-lg bg-zinc-800 shadow-sm transition-transform duration-300 ease-out ${
+              mode === "radar" ? "translate-x-full" : ""
+            }`}
+          />
           <button
             type="button"
             onClick={() => setMode("discover")}
-            className={`focus-ring inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs transition ${
+            className={`focus-ring relative z-10 inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs transition-colors sm:px-4 ${
               mode === "discover"
-                ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                ? "text-zinc-100"
                 : "text-zinc-500 hover:text-zinc-300"
             }`}
           >
@@ -178,9 +185,9 @@ export default function DiscoverPage() {
           <button
             type="button"
             onClick={() => setMode("radar")}
-            className={`focus-ring inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs transition ${
+            className={`focus-ring relative z-10 inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs transition-colors sm:px-4 ${
               mode === "radar"
-                ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                ? "text-zinc-100"
                 : "text-zinc-500 hover:text-zinc-300"
             }`}
           >
@@ -398,11 +405,15 @@ export default function DiscoverPage() {
         </div>
 
         {loading ? (
-          <div className="surface-card flex min-h-44 items-center justify-center rounded-xl">
-            <div className="flex items-center gap-3 text-xs text-zinc-500">
-              <Loader2 size={16} className="animate-spin text-indigo-300" />
-              Finding relevant research...
-            </div>
+          <div
+            className="grid gap-3 md:grid-cols-2 xl:grid-cols-3"
+            aria-label="Loading papers"
+            role="status"
+          >
+            {Array.from({ length: 6 }, (_, index) => (
+              <PaperCardSkeleton key={`loading-paper-${index}`} />
+            ))}
+            <span className="sr-only">Finding relevant research...</span>
           </div>
         ) : papers.length > 0 ? (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">

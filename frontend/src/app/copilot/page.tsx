@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { MarkdownContent } from "@/components/markdown-content";
 import { ErrorBanner, ProgressList } from "@/components/request-status";
 import {
@@ -322,9 +323,18 @@ export default function CopilotPage() {
                   ) : (
                     <>
                       {message.content && (
-                        <MarkdownContent className="text-[13px]">
-                          {message.content}
-                        </MarkdownContent>
+                        <div className="max-w-prose">
+                          <div className="mb-1 flex justify-end">
+                            <CopyButton
+                              text={message.content}
+                              label="Copy answer"
+                              className="p-1.5 text-[10px]"
+                            />
+                          </div>
+                          <MarkdownContent className="text-[13px]">
+                            {message.content}
+                          </MarkdownContent>
+                        </div>
                       )}
 
                       {message.pending && (

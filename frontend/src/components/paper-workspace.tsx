@@ -20,9 +20,11 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { MarkdownContent } from "@/components/markdown-content";
 import { PaperCard } from "@/components/paper-card";
 import { ErrorBanner, ProgressList } from "@/components/request-status";
+import { DeepDiveSkeleton, PaperReaderSkeleton } from "@/components/skeletons";
 import {
   ApiError,
   askAboutPaper,
@@ -114,6 +116,31 @@ function normalizeText(value: string): string {
   return value.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+function escapeBibtex(value: string): string {
+  return value.replace(/[\\{}]/g, "\\$&");
+}
+
+function paperBibtex(paper: PaperResponse): string {
+  const year = paper.published_date.match(/\d{4}/)?.[0] ?? "unknown";
+  const firstAuthor = paper.authors[0]?.split(/\s+/).pop() ?? "arxiv";
+  const key = `${firstAuthor}_${year}_${paper.arxiv_id.replace(/[^a-zA-Z0-9]/g, "")}`;
+  const author = paper.authors.map(escapeBibtex).join(" and ");
+  return [
+    `@article{${key},`,
+    `  title = {${escapeBibtex(paper.title)}},`,
+    `  author = {${author}},`,
+    `  year = {${year}},`,
+    `  eprint = {${escapeBibtex(paper.arxiv_id)}},`,
+    "  archivePrefix = {arXiv},",
+    paper.categories[0]
+      ? `  primaryClass = {${escapeBibtex(paper.categories[0])}},`
+      : null,
+    "}",
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n");
+}
+
 function HighlightText({
   text,
   query,
@@ -175,6 +202,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
     () => parseSections(paper?.sections),
     [paper?.sections],
   );
+  const bibtex = useMemo(() => (paper ? paperBibtex(paper) : ""), [paper]);
   const pdfUrl = `https://arxiv.org/pdf/${encodeURIComponent(arxivId)}.pdf`;
 
   const loadPaper = useCallback(
@@ -515,7 +543,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   ];
 
   return (
-    <div className="flex h-full min-h-[calc(100vh-62px)] flex-col bg-[#09090b]">
+    <div className="flex min-h-[calc(100vh-62px)] flex-col bg-[#09090b] xl:h-full xl:min-h-0">
       <div className="sticky top-0 z-20 flex min-h-[62px] flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#09090b]/95 px-4 py-2.5 backdrop-blur-xl sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <button
@@ -558,6 +586,14 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
         </div>
 
         <div className="flex items-center gap-2">
+          {paper && (
+            <CopyButton
+              text={bibtex}
+              label="BibTeX"
+              showLabel
+              className="rounded-full border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5 text-[10px] hover:border-zinc-700"
+            />
+          )}
           <button
             type="button"
             onClick={() => void handlePrepare()}
@@ -599,18 +635,16 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
         </div>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1.22fr)_minmax(390px,1fr)] lg:overflow-hidden">
+      <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[minmax(0,1.22fr)_minmax(390px,1fr)] xl:overflow-hidden">
         <section
           ref={readerRef}
           aria-label="Paper reader"
-          className="min-h-[60vh] overflow-y-auto border-b border-zinc-800/80 px-5 py-6 scrollbar-thin sm:px-8 lg:min-h-0 lg:border-b-0 lg:px-9 lg:py-8"
+          className="min-h-[60vh] overflow-y-auto border-b border-zinc-800/80 px-5 py-6 scrollbar-thin sm:px-8 xl:min-h-0 xl:border-b-0 xl:px-9 xl:py-8"
         >
           {paperLoading && (
-            <div className="surface-card flex min-h-48 items-center justify-center rounded-xl">
-              <div className="flex items-center gap-3 text-xs text-zinc-500">
-                <Loader2 size={16} className="animate-spin text-indigo-300" />
-                Loading paper record...
-              </div>
+            <div role="status" aria-label="Loading paper">
+              <PaperReaderSkeleton />
+              <span className="sr-only">Loading paper record...</span>
             </div>
           )}
           {paperError && (
@@ -687,7 +721,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     {paper.abstract.length.toLocaleString()} chars
                   </span>
                 </div>
-                <p className="text-[13px] leading-[1.9] text-zinc-300">
+                <p className="max-w-prose text-[13px] leading-[1.9] text-zinc-300">
                   <HighlightText text={paper.abstract} query={searchTerm} />
                 </p>
               </div>
@@ -921,7 +955,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
 
         <aside
           aria-label="AI research studio"
-          className="flex min-h-[650px] flex-col bg-[#0c0c0f] lg:min-h-0 lg:border-l lg:border-zinc-800/80"
+          className="flex min-h-[650px] flex-col bg-[#0c0c0f] xl:min-h-0 xl:border-l xl:border-zinc-800/80"
         >
           <div className="border-b border-zinc-800/80 px-5 pt-5 sm:px-6">
             <div className="mb-4 flex items-center justify-between">
@@ -958,8 +992,9 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
 
           <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
             {paperLoading && (
-              <div className="flex min-h-40 items-center justify-center text-xs text-zinc-600">
-                Loading research workspace...
+              <div role="status" aria-label="Loading Deep Dive workspace">
+                <DeepDiveSkeleton />
+                <span className="sr-only">Loading research workspace...</span>
               </div>
             )}
             {paperError && !paperLoading && (
@@ -1222,6 +1257,13 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                       )}
                       {turn.response && (
                         <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-3.5">
+                          <div className="mb-2 flex justify-end">
+                            <CopyButton
+                              text={turn.response.answer}
+                              label="Copy answer"
+                              className="p-1.5 text-[10px]"
+                            />
+                          </div>
                           <MarkdownContent className="text-[11px]">
                             {turn.response.answer}
                           </MarkdownContent>

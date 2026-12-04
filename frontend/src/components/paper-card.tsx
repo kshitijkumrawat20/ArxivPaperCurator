@@ -33,7 +33,7 @@ export function PaperCard({
   return (
     <Link
       href={`/papers/${encodeURIComponent(paper.arxiv_id)}`}
-      className="surface-card group focus-ring block w-full rounded-xl p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-zinc-700 hover:bg-zinc-900/90"
+      className="surface-card group focus-ring block w-full rounded-xl p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-zinc-700/80 hover:bg-zinc-900/90 hover:shadow-[0_20px_56px_rgba(79,70,229,0.08)]"
     >
       <div className="mb-3 flex items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-2 text-[11px] text-zinc-500">

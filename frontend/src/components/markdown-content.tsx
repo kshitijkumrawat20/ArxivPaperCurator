@@ -1,9 +1,20 @@
 "use client";
 
+import { isValidElement, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import { CopyButton } from "@/components/copy-button";
+
+function nodeText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(nodeText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return nodeText(node.props.children);
+  }
+  return "";
+}
 
 export function MarkdownContent({
   children,
@@ -64,9 +75,16 @@ export function MarkdownContent({
             </blockquote>
           ),
           pre: ({ children: code }) => (
-            <pre className="scrollbar-thin my-4 overflow-x-auto rounded-lg border border-zinc-800 bg-[#09090b] p-4 font-mono text-[11px] leading-relaxed text-zinc-300">
-              {code}
-            </pre>
+            <div className="group relative my-4">
+              <CopyButton
+                text={nodeText(code)}
+                label="Copy code"
+                className="absolute right-2 top-2 z-10 rounded-md border border-zinc-800 bg-zinc-900/90 p-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+              />
+              <pre className="scrollbar-thin overflow-x-auto rounded-lg border border-zinc-800 bg-[#09090b] p-4 pr-12 font-mono text-[11px] leading-relaxed text-zinc-300">
+                {code}
+              </pre>
+            </div>
           ),
           code: ({ className: language, children: code }) => (
             <code

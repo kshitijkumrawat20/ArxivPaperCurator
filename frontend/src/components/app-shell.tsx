@@ -2,8 +2,11 @@
 
 import {
   Activity,
+  ArrowDown,
   ArrowUpRight,
+  ArrowUp,
   Command,
+  CornerDownLeft,
   Compass,
   FlaskConical,
   Menu,
@@ -14,14 +17,29 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
-import { ApiError, getHealth, type HealthResponse } from "@/lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ApiError,
+  getHealth,
+  searchPapers,
+  type HealthResponse,
+  type SearchHit,
+} from "@/lib/api";
 
 const navigation = [
   { href: "/", label: "Discover & Radar", icon: Compass },
   { href: "/match", label: "Project Matcher", icon: FlaskConical },
   { href: "/copilot", label: "Research Copilot", icon: MessageSquareText },
 ];
+
+type PaletteItem = {
+  kind: "route" | "paper";
+  label: string;
+  detail: string;
+  href: string;
+};
+
+const arxivIdPattern = /^\d{4}\.\d{4,5}(?:v\d+)?$/i;
 
 export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
@@ -31,7 +49,54 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   const [healthError, setHealthError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
+  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [activePaletteIndex, setActivePaletteIndex] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const paletteInputRef = useRef<HTMLInputElement | null>(null);
+
+  const paletteItems = useMemo<PaletteItem[]>(() => {
+    const value = searchValue.trim();
+    const normalized = value.toLowerCase();
+    const routes = navigation
+      .filter(
+        (item) =>
+          !normalized ||
+          item.label.toLowerCase().includes(normalized) ||
+          item.href.includes(normalized),
+      )
+      .map((item) => ({
+        kind: "route" as const,
+        label: item.label,
+        detail: `Go to ${item.label}`,
+        href: item.href,
+      }));
+    const directPaper: PaletteItem[] = arxivIdPattern.test(value)
+      ? [
+          {
+            kind: "paper",
+            label: `Open Paper Workbench → ${value}`,
+            detail: "Jump directly to this arXiv paper",
+            href: `/papers/${encodeURIComponent(value)}`,
+          },
+        ]
+      : [];
+    const seenPaperIds = new Set<string>();
+    const papers = searchHits.flatMap((hit) => {
+      if (seenPaperIds.has(hit.arxiv_id)) return [];
+      seenPaperIds.add(hit.arxiv_id);
+      return [
+        {
+          kind: "paper" as const,
+          label: hit.title,
+          detail: `arXiv:${hit.arxiv_id}${hit.section_name ? ` · ${hit.section_name}` : ""}`,
+          href: `/papers/${encodeURIComponent(hit.arxiv_id)}`,
+        },
+      ];
+    });
+    return [...directPaper, ...routes, ...papers];
+  }, [searchHits, searchValue]);
 
   const refreshHealth = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -59,25 +124,98 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   }, [refreshHealth]);
 
   useEffect(() => {
+    if (!paletteOpen) return;
+    const query = searchValue.trim();
+    if (query.length < 2 || arxivIdPattern.test(query)) {
+      setSearchHits([]);
+      setSearchLoading(false);
+      setSearchError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setSearchLoading(true);
+      setSearchError(null);
+      try {
+        const response = await searchPapers(
+          { query, size: 5, from: 0, use_hybrid: true },
+          controller.signal,
+        );
+        setSearchHits(response.hits);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setSearchHits([]);
+        setSearchError(
+          error instanceof ApiError
+            ? error.message
+            : "Corpus search is temporarily unavailable.",
+        );
+      } finally {
+        if (!controller.signal.aborted) setSearchLoading(false);
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [paletteOpen, searchValue]);
+
+  useEffect(() => {
+    setActivePaletteIndex(0);
+  }, [paletteItems.length, searchValue]);
+
+  useEffect(() => {
+    if (paletteOpen) paletteInputRef.current?.focus();
+  }, [paletteOpen]);
+
+  useEffect(() => {
+    if (paletteOpen) {
+      document
+        .getElementById(`command-option-${activePaletteIndex}`)
+        ?.scrollIntoView({ block: "nearest" });
+    }
+  }, [activePaletteIndex, paletteOpen, paletteItems.length]);
+
+  function closePalette() {
+    setPaletteOpen(false);
+    setSearchValue("");
+    setSearchHits([]);
+    setSearchError(null);
+  }
+
+  function activatePaletteItem(item: PaletteItem) {
+    closePalette();
+    router.push(item.href);
+  }
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPaletteOpen((open) => !open);
+        return;
       }
-      if (event.key === "Escape") setPaletteOpen(false);
+      if (!paletteOpen) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closePalette();
+      } else if (event.key === "ArrowDown" && paletteItems.length) {
+        event.preventDefault();
+        setActivePaletteIndex((index) => (index + 1) % paletteItems.length);
+      } else if (event.key === "ArrowUp" && paletteItems.length) {
+        event.preventDefault();
+        setActivePaletteIndex(
+          (index) => (index - 1 + paletteItems.length) % paletteItems.length,
+        );
+      } else if (event.key === "Enter" && paletteItems[activePaletteIndex]) {
+        event.preventDefault();
+        activatePaletteItem(paletteItems[activePaletteIndex]);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  function submitQuickSearch(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const query = searchValue.trim();
-    if (!query) return;
-    setPaletteOpen(false);
-    setSearchValue("");
-    router.push(`/?q=${encodeURIComponent(query)}`);
-  }
+  }, [activePaletteIndex, paletteItems, paletteOpen]);
 
   const backendReady = health?.status === "ok";
   const backendLabel = healthError
@@ -228,7 +366,19 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                 type="button"
                 onClick={() => setPaletteOpen(true)}
                 aria-label="Open quick search"
-                className="focus-ring rounded-lg p-2 text-zinc-500 hover:bg-zinc-800/70 hover:text-zinc-200"
+                className="focus-ring hidden min-w-0 items-center gap-2 rounded-lg border border-zinc-800/70 bg-zinc-900/50 px-3 py-2 text-left text-[11px] text-zinc-500 transition hover:border-zinc-700 hover:text-zinc-300 sm:flex sm:w-[min(34vw,280px)]"
+              >
+                <Search size={14} />
+                <span className="flex-1 truncate">Search papers or jump to...</span>
+                <kbd className="rounded border border-zinc-700/70 px-1.5 py-0.5 font-mono text-[9px] text-zinc-500">
+                  <Command size={9} className="inline" /> K
+                </kbd>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="Open quick search"
+                className="focus-ring rounded-lg p-2 text-zinc-500 hover:bg-zinc-800/70 hover:text-zinc-200 sm:hidden"
               >
                 <Search size={16} />
               </button>
@@ -237,7 +387,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
           <main
             className={
               isPaperWorkspace
-                ? "h-[calc(100vh-62px)] min-h-0 overflow-y-auto p-0 lg:overflow-hidden"
+                ? "h-[calc(100vh-62px)] min-h-0 overflow-y-auto p-0 xl:overflow-hidden"
                 : "mx-auto min-h-[calc(100vh-62px)] max-w-[1440px] px-5 py-8 sm:px-8 lg:px-10"
             }
           >
@@ -247,39 +397,119 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
 
         {paletteOpen && (
           <div
-            className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 px-4 pt-[17vh] backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 px-3 pb-8 pt-[10vh] backdrop-blur-md sm:px-5 sm:pt-[14vh]"
+            role="presentation"
             onMouseDown={(event) => {
-              if (event.target === event.currentTarget) setPaletteOpen(false);
+              if (event.target === event.currentTarget) closePalette();
             }}
           >
-            <form
-              onSubmit={submitQuickSearch}
-              className="surface-card w-full max-w-[600px] overflow-hidden rounded-2xl shadow-2xl shadow-black/60"
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-label="Command palette"
+              className="surface-card w-full max-w-[640px] overflow-hidden rounded-2xl border-zinc-700/70 shadow-2xl shadow-black/70"
             >
-              <div className="flex items-center gap-3 px-5">
+              <div className="flex items-center gap-3 border-b border-zinc-800/80 px-4 sm:px-5">
                 <Search size={19} className="shrink-0 text-indigo-300" />
                 <input
-                  autoFocus
+                  ref={paletteInputRef}
                   value={searchValue}
                   onChange={(event) => setSearchValue(event.target.value)}
-                  placeholder="Search papers, ideas, methods..."
+                  placeholder="Search papers, jump to a route or paste an arXiv ID..."
                   aria-label="Quick search"
-                  className="h-[66px] min-w-0 flex-1 bg-transparent text-sm text-zinc-100 outline-none placeholder:text-zinc-600"
+                  aria-controls="command-palette-options"
+                  className="h-[62px] min-w-0 flex-1 bg-transparent text-sm text-zinc-100 outline-none placeholder:text-zinc-600 sm:h-[68px]"
                 />
                 <button
                   type="button"
                   aria-label="Close quick search"
-                  onClick={() => setPaletteOpen(false)}
+                  onClick={closePalette}
                   className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
                 >
                   <X size={15} />
                 </button>
               </div>
-              <div className="flex items-center justify-between border-t border-zinc-800/80 bg-zinc-950/50 px-5 py-3 text-[11px] text-zinc-600">
-                <span>Searches metadata and opens Discover</span>
-                <span className="font-mono">ENTER ↵</span>
+              <div
+                id="command-palette-options"
+                role="listbox"
+                aria-label="Navigation and paper results"
+                className="max-h-[min(56vh,480px)] overflow-y-auto p-2"
+              >
+                {!searchValue.trim() && (
+                  <div className="px-3 pb-2 pt-1 font-mono text-[9px] uppercase tracking-[0.14em] text-zinc-600">
+                    Quick navigation
+                  </div>
+                )}
+                {paletteItems.map((item, index) => (
+                  <button
+                    key={`${item.href}-${item.label}`}
+                    id={`command-option-${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={activePaletteIndex === index}
+                    onMouseEnter={() => setActivePaletteIndex(index)}
+                    onClick={() => activatePaletteItem(item)}
+                    className={`focus-ring flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition ${
+                      activePaletteIndex === index
+                        ? "bg-indigo-400/[0.09] text-zinc-100"
+                        : "text-zinc-300 hover:bg-zinc-900/80"
+                    }`}
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950/70 text-indigo-200/80">
+                      {item.kind === "route" ? (
+                        <ArrowUpRight size={14} />
+                      ) : (
+                        <Search size={14} />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-medium">
+                        {item.label}
+                      </span>
+                      <span className="mt-1 block truncate font-mono text-[9px] text-zinc-600">
+                        {item.detail}
+                      </span>
+                    </span>
+                    {activePaletteIndex === index && (
+                      <CornerDownLeft size={13} className="shrink-0 text-indigo-200/70" />
+                    )}
+                  </button>
+                ))}
+                {searchLoading && (
+                  <div className="flex items-center gap-2 px-3 py-4 text-[11px] text-zinc-500">
+                    <span className="h-3 w-3 animate-spin rounded-full border border-indigo-300/30 border-t-indigo-300" />
+                    Searching indexed papers...
+                  </div>
+                )}
+                {searchError && (
+                  <p role="status" className="px-3 py-3 text-[11px] text-rose-200/80">
+                    {searchError}
+                  </p>
+                )}
+                {searchValue.trim().length >= 2 &&
+                  !searchLoading &&
+                  !searchError &&
+                  paletteItems.length === 0 && (
+                    <p className="px-3 py-5 text-center text-xs text-zinc-600">
+                      No matching routes or indexed papers.
+                    </p>
+                  )}
+                {searchValue.trim().length < 2 && searchValue.trim() && (
+                  <p className="px-3 py-4 text-[10px] text-zinc-600">
+                    Type at least 2 characters to search the indexed corpus.
+                  </p>
+                )}
               </div>
-            </form>
+              <div className="flex items-center justify-between gap-3 border-t border-zinc-800/80 bg-zinc-950/50 px-4 py-3 text-[10px] text-zinc-600 sm:px-5">
+                <span className="hidden items-center gap-3 sm:flex">
+                  <span><ArrowUp size={11} /> <ArrowDown size={11} /> Navigate</span>
+                  <span>Esc Close</span>
+                </span>
+                <span className="ml-auto flex items-center gap-1">
+                  <CornerDownLeft size={11} /> Open selection
+                </span>
+              </div>
+            </section>
           </div>
         )}
     </div>
