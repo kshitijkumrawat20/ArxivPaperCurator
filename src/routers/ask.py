@@ -3,12 +3,13 @@ import logging
 import time
 from typing import Dict, List
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from src.dependencies import CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep
 from src.schema.api.ask import AskRequest, AskResponse
 from src.services.langfuse.tracer import RAGTracer
 from src.services.streaming import streamed_content_to_text
+from src.middleware import rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +78,7 @@ async def _prepare_chunks_and_sources(
     return chunks, list(sources_set), arxiv_ids
 
 
-@ask_router.post("/ask", response_model=AskResponse)
+@ask_router.post("/ask", response_model=AskResponse, dependencies=[Depends(rate_limit("llm"))])
 async def ask_question(
     request: AskRequest,
     opensearch_client: OpenSearchDep,
@@ -168,7 +169,7 @@ async def ask_question(
             raise HTTPException(status_code=500, detail=str(e))
 
 
-@stream_router.post("/stream")
+@stream_router.post("/stream", dependencies=[Depends(rate_limit("llm"))])
 async def ask_question_stream(
     request: AskRequest,
     opensearch_client: OpenSearchDep,

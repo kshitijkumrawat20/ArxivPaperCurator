@@ -43,3 +43,21 @@ def test_settings_ollama_defaults():
     settings = Settings()
     expected_host = "http://ollama:11434" if "OLLAMA_HOST" not in os.environ else settings.ollama_host
     assert settings.ollama_host in ["http://localhost:11434","http://ollama:11434"]
+
+
+def test_settings_parse_comma_separated_arxiv_categories(monkeypatch):
+    monkeypatch.setenv("ARXIV__SEARCH_CATEGORIES", "cs.AI, cs.LG,stat.ML")
+
+    settings = Settings()
+
+    assert settings.arxiv.search_categories == ["cs.AI", "cs.LG", "stat.ML"]
+
+
+def test_rate_limit_settings_read_nested_environment_values(monkeypatch):
+    monkeypatch.setenv("RATE_LIMIT__PAPER_MAX_REQUESTS", "22")
+    monkeypatch.setenv("RATE_LIMIT__WINDOW_SECONDS", "1800")
+
+    settings = Settings()
+
+    assert settings.rate_limit.paper_max_requests == 22
+    assert settings.rate_limit.window_seconds == 1800

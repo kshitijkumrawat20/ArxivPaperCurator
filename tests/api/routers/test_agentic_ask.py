@@ -250,6 +250,21 @@ class TestAgenticAskEndpoint:
             trace_id="trace-123", score=0.8, comment="Useful answer"
         )
 
+    def test_feedback_accepts_singular_comment_alias(self, client):
+        tracer = Mock()
+        tracer.submit_feedback.return_value = True
+        app.dependency_overrides[dependencies.get_langfuse_tracer] = lambda: tracer
+
+        response = client.post(
+            "/api/v1/feedback",
+            json={"trace_id": "trace-456", "score": 1, "comment": "Clear explanation"},
+        )
+
+        assert response.status_code == 200
+        tracer.submit_feedback.assert_called_once_with(
+            trace_id="trace-456", score=1, comment="Clear explanation"
+        )
+
     def test_ask_agentic_search_mode_hybrid(self, client, mock_agentic_rag_service):
         """Test that search_mode is set correctly for hybrid search."""
         response = client.post(

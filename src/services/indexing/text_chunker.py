@@ -88,7 +88,16 @@ class TextChunker:
 
         # Fallback to traditional word-based chunking
         logger.info(f"Using traditional word-based chunking for {arxiv_id}")
-        source_text = full_text if full_text and full_text.strip() else abstract
+        if full_text and full_text.strip():
+            source_text = full_text
+        else:
+            title_text = title.strip()
+            abstract_text = abstract.strip()
+            source_text = (
+                f"{title_text}\n\nAbstract: {abstract_text}"
+                if title_text and abstract_text
+                else title_text or abstract_text
+            )
         return self.chunk_text(source_text, arxiv_id, paper_id)
 
     def chunk_text(self, text: str, arxiv_id: str, paper_id: str) -> List[TextChunk]:

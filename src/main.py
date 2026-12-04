@@ -17,6 +17,7 @@ from src.services.pdf_parser.factory import make_pdf_parser_service
 from src.services.cache.factory import make_cache_client 
 from src.services.langfuse.factory import make_langfuse_tracer
 from src.services.telegram.factory import make_telegram_service
+from src.middleware import RedisRateLimiter
 
 
 # Setup logging
@@ -73,7 +74,18 @@ async def lifespan(app: FastAPI):
     # Kept as an alias for older integrations still using the historical state name.
     app.state.ollama_client = app.state.llm_client
     app.state.langfuse_tracer = make_langfuse_tracer()
-    app.state.cache_client = make_cache_client(settings)  # Initialize cache client
+    try:
+        app.state.cache_client = make_cache_client(settings)
+    except Exception as exc:
+        logger.warning(
+            "Redis cache initialization failed; continuing with local rate limiting (%s)",
+            type(exc).__name__,
+        )
+        app.state.cache_client = None
+    app.state.rate_limiter = RedisRateLimiter(
+        getattr(app.state.cache_client, "redis", None),
+        settings.rate_limit,
+    )
     logger.info("Services initialized: arXiv API client, PDF parser, OpenSearch, Embeddings, %s, langfuse, Cache", settings.llm_provider)
     telegram_service = make_telegram_service(
         opensearch_client = app.state.opensearch_client, 

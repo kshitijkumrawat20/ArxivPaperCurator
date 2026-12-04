@@ -1,11 +1,12 @@
 
 #Central settings object first. Everything else depends on it.
 
-from typing import List, Literal, Optional
+import json
+from typing import Annotated, List, Literal, Optional
 import os 
 from pathlib import Path 
 from pydantic import BaseModel, Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict 
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).parent.parent
 ENV_FILE_PATH = PROJECT_ROOT / ".env"
@@ -47,7 +48,7 @@ class ArxivSettings(BaseConfigSettings):
     timeout_seconds: int = 30 
     max_results: int = 5 
     search_category: str= "cs.AI"  # Default search category for AI papers
-    search_categories: Optional[List[str]] = None  # Overrides search_category when configured
+    search_categories: Annotated[Optional[List[str]], NoDecode] = None  # Overrides search_category when configured
     process_pdfs: bool = True  # Preserve current scheduled behavior unless explicitly disabled
     download_max_retries: int = 3
     download_retry_delay: float = 5.0  # Delay between retries in seconds
@@ -61,6 +62,25 @@ class ArxivSettings(BaseConfigSettings):
             "arxiv": "http://arxiv.org/schemas/atom"
         }
     )
+
+    @field_validator("search_categories", mode="before")
+    @classmethod
+    def parse_search_categories(cls, value: Optional[List[str] | str]) -> Optional[List[str]]:
+        """Accept JSON-list settings and convenient comma-separated environment values."""
+        if value is None:
+            return None
+        if isinstance(value, str):
+            stripped = value.strip()
+            if stripped.startswith("["):
+                try:
+                    value = json.loads(stripped)
+                except json.JSONDecodeError as exc:
+                    raise ValueError("search_categories JSON value must be a valid list") from exc
+            else:
+                value = stripped.split(",")
+        if not isinstance(value, list):
+            raise ValueError("search_categories must be a list or comma-separated string")
+        return [category.strip() for category in value if category.strip()]
 
     @field_validator("pdf_cache_dir")
     @classmethod 
@@ -172,6 +192,23 @@ class RedisSettings(BaseConfigSettings):
     ttl_hours: int = 6 # cache TTL in hours
 
 
+class RateLimitSettings(BaseConfigSettings):
+    """Per-IP request limits for cost-intensive API operations."""
+
+    model_config = SettingsConfigDict(
+        env_file=[".env", str(ENV_FILE_PATH)],
+        env_prefix="RATE_LIMIT__",
+        extra="ignore",
+        frozen=True,
+        case_sensitive=False,
+    )
+    enabled: bool = True
+    window_seconds: int = Field(default=3600, ge=1)
+    paper_max_requests: int = Field(default=15, ge=1)
+    llm_max_requests: int = Field(default=60, ge=1)
+    redis_timeout_seconds: float = Field(default=1.5, gt=0, le=30)
+
+
 class TelegramSettings(BaseConfigSettings):
     """Telegram bot settings."""
 
@@ -230,6 +267,7 @@ class Settings(BaseConfigSettings):
     langfuse: LangfuseSettings = Field(default_factory=LangfuseSettings)
     # Redis settings
     redis: RedisSettings = Field(default_factory=RedisSettings)
+    rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
     # Telegram bot settings
     telegram: TelegramSettings = Field(default_factory=TelegramSettings)
 

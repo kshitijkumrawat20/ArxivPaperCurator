@@ -73,7 +73,7 @@ List inputs are trimmed and de-duplicated case-insensitively. Empty list entries
 
 Each paper has `retrieval_rank`, `arxiv_id`, `title`, `abstract_excerpt`, `authors`, `categories`, `published_date`, optional `pdf_url`, optional `source_url`, optional `search_score`, and `match_signals`. Each signal has `source_field` (`title`, `abstract`, or `categories`), `term`, and `evidence_excerpt`.
 
-**Errors:** `422` invalid request; `503` metadata search unavailable.
+**Errors:** `422` invalid request; `429` per-IP request limit exceeded; `503` metadata search unavailable.
 
 ### `POST /api/v1/papers/radar`
 
@@ -127,7 +127,7 @@ Traditional global RAG. Exact request/response matches are checked in Redis when
 
 **Response:** `query`, `answer`, `sources` (PDF URL string array), `chunks_used` (integer), and `search_mode` (string, `bm25` or `hybrid`).
 
-**Errors:** `422` invalid request; `500` request processing/generation failure.
+**Errors:** `422` invalid request; `429` per-IP request limit exceeded; `500` request processing/generation failure.
 
 ### `POST /api/v1/ask-agentic`
 
@@ -135,7 +135,7 @@ Uses the same request schema as `/api/v1/ask`.
 
 **Response:** all traditional RAG fields plus `reasoning_steps` (string array), `retrieval_attempts` (integer), and nullable `trace_id` (string; provided when a Langfuse trace is available).
 
-**Errors:** `422` invalid request or empty query; `500` agent execution failure.
+**Errors:** `422` invalid request or empty query; `429` per-IP request limit exceeded; `500` agent execution failure.
 
 ### `POST /api/v1/stream`
 
@@ -149,11 +149,11 @@ Uses the same JSON request schema as `/api/v1/ask`. Response media type is `text
 
 With an exact cache hit, the same metadata/completion formats are used and the cached answer is sent as word chunks. With no retrieved chunks, the endpoint emits `{"answer":"No relevant information found.","sources":[],"done":true}`. Stream failures after response headers are sent as `{"error": string}` frames, not a new HTTP status.
 
-**Errors:** `422` invalid request before streaming; generation/retrieval errors after streaming starts are represented by an error frame.
+**Errors:** `422` invalid request before streaming; `429` per-IP request limit exceeded before streaming begins; generation/retrieval errors after streaming starts are represented by an error frame.
 
 ### `POST /api/v1/feedback`
 
-**Request:** `trace_id` (required string), `score` (required number, inclusive range `-1` to `1`), optional `comments` (string or `null`, default `null`).
+**Request:** `trace_id` (required string), `score` (required number, inclusive range `-1` to `1`), optional `comments` or singular alias `comment` (string or `null`, default `null`).
 
 **Response:** `success` (boolean) and `message` (string).
 
@@ -167,7 +167,7 @@ No JSON request body. Prepares only the exact requested arXiv ID/version: downlo
 
 **Response:** `arxiv_id`, `status` (literal `"ready"`), `parsed` (boolean), `indexed` (boolean), `chunks_indexed` (integer ≥ 0), and `reused_existing_content` (boolean).
 
-**Errors:** `404` paper not found; `422` PDF parse/extracted text failure; `502` PDF download failure; `503` parsed-content persistence or indexing failure. An indexing failure may include `parsed_content_saved`, a retry instruction, and `indexing_stats`.
+**Errors:** `404` paper not found; `422` PDF parse/extracted text failure; `429` per-IP request limit exceeded; `502` PDF download failure; `503` parsed-content persistence or indexing failure. An indexing failure may include `parsed_content_saved`, a retry instruction, and `indexing_stats`.
 
 ### `POST /api/v1/papers/{arxiv_id}/ask`
 
@@ -192,7 +192,7 @@ No JSON request body. Prepares only the exact requested arXiv ID/version: downlo
 
 Unavailable evidence is represented by the phrase `Unavailable from the retrieved paper evidence.` A valid stored compatible brief is returned with `cached: true`.
 
-**Errors:** `404` paper not found; `409` paper is not prepared/indexed; `422` no usable retrieved evidence; `503` search, generation, or persistence unavailable; `504` generation timed out.
+**Errors:** `404` paper not found; `409` paper is not prepared/indexed; `422` no usable retrieved evidence; `429` per-IP request limit exceeded; `503` search, generation, or persistence unavailable; `504` generation timed out.
 
 ### `GET /api/v1/papers/{arxiv_id}`
 
@@ -243,10 +243,32 @@ Settings are defined in `src/config.py`; nested settings use double underscores.
 | `LANGFUSE__FLUSH_AT` / `LANGFUSE__FLUSH_INTERVAL` | `15` / `1.0` | SDK flush configuration. |
 | `LANGFUSE__TIMEOUT` | `30` seconds | Langfuse settings timeout field. |
 | `ARXIV__MAX_RESULTS` / `ARXIV__SEARCH_CATEGORY` | `5` / `cs.AI` | Ingestion fetch limit and default category. |
+| `ARXIV__SEARCH_CATEGORIES` | unset | Optional comma-separated category list overriding `ARXIV__SEARCH_CATEGORY`; daily ingestion searches all configured categories. JSON-list values are also accepted. |
 | `ARXIV__PROCESS_PDFS` | `true` | Whether scheduled ingestion processes PDFs. |
+| `RATE_LIMIT__ENABLED` | `true` | Enables per-IP limits on selected LLM and paper-preparation endpoints. |
+| `RATE_LIMIT__WINDOW_SECONDS` | `3600` | Sliding-window duration in seconds. |
+| `RATE_LIMIT__PAPER_MAX_REQUESTS` | `15` | Maximum prepare/deep-dive requests per IP and window. |
+| `RATE_LIMIT__LLM_MAX_REQUESTS` | `60` | Maximum ask/stream/agentic/project-match requests per IP and window. |
+| `RATE_LIMIT__REDIS_TIMEOUT_SECONDS` | `1.5` | Maximum Redis rate-limit check duration before using the local fallback. |
 | `PDF_PARSER__MAX_PAGES` / `PDF_PARSER__MAX_FILE_SIZE_MB` | `50` / `50` | PDF processing bounds. |
 | `CHUNKING__CHUNK_SIZE` / `CHUNKING__OVERLAP_SIZE` | `600` / `100` | Chunk sizing used for indexing. |
 | `DEEP_DIVE__GENERATION_TIMEOUT_SECONDS` | `75` | Deep Dive generation timeout; accepted range is greater than 0 and at most 180 seconds. |
 | `TELEGRAM__ENABLED` / `TELEGRAM__BOT_TOKEN` | `false` / empty | Optional Telegram integration. |
 
 `src/config.py` also defines additional arXiv retry/concurrency, parser, chunking, OpenSearch, Langfuse, Redis, database-pool, and application metadata settings. Use their corresponding field names with the prefixes shown above.
+
+Rate-limited endpoints return `429` with a JSON `detail` object containing `code: "rate_limit_exceeded"` and a message, plus a `Retry-After` header in seconds. Redis provides shared limits across API workers; when unavailable, a process-local sliding window is used, so limits are then independent per worker.
+
+## Metadata-first corpus backfill
+
+`tools/backfill_metadata.py` fetches arXiv metadata without downloading PDFs, persists papers, and upserts both the paper metadata index and stable-ID title/abstract chunks. Checkpoints are written after each fully indexed batch; interrupted batches can safely be retried without duplicating database records or OpenSearch documents.
+
+```sh
+python -m tools.backfill_metadata \
+  --categories cs.AI,cs.LG,cs.CL,cs.CV,stat.ML \
+  --from-date 20250101 --to-date 20251231 \
+  --max-papers 1000 --batch-size 100 \
+  --checkpoint-file .data/metadata_backfill_checkpoint.json
+```
+
+Omit dates or `--max-papers` to continue across the full matching corpus. Reuse the same checkpoint to resume; categories and date range must match. Set `ARXIV__SEARCH_CATEGORIES` to the same comma-separated format to make the scheduled Airflow DAG ingest multiple categories.

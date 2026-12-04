@@ -45,6 +45,7 @@ from src.services.paper_deep_dive import (
 )
 from src.services.project_paper_match import ProjectMatchSearchUnavailableError, ProjectPaperMatchService
 from src.services.research_radar import ResearchRadarService, ResearchRadarUnavailableError
+from src.middleware import rate_limit
 
 router = APIRouter(prefix = "/papers", tags=["Papers"])
 @router.get("/", response_model=PaperSearchResponse)
@@ -88,7 +89,11 @@ def discover_papers(
     )
 
 
-@router.post("/match-project", response_model=ProjectMatchResponse)
+@router.post(
+    "/match-project",
+    response_model=ProjectMatchResponse,
+    dependencies=[Depends(rate_limit("llm"))],
+)
 def match_project_to_papers(
     request: ProjectMatchRequest,
     opensearch: OpenSearchDep,
@@ -123,7 +128,11 @@ def research_radar(
         raise HTTPException(status_code=503, detail="Research radar is temporarily unavailable.") from exc
 
 
-@router.post("/{arxiv_id}/prepare", response_model=PaperPreparationResponse)
+@router.post(
+    "/{arxiv_id}/prepare",
+    response_model=PaperPreparationResponse,
+    dependencies=[Depends(rate_limit("paper"))],
+)
 async def prepare_paper(
     arxiv_id: str,
     db: SessionDep,
@@ -166,7 +175,11 @@ async def prepare_paper(
         ) from exc
 
 
-@router.post("/{arxiv_id}/deep-dive", response_model=PaperDeepDiveResponse)
+@router.post(
+    "/{arxiv_id}/deep-dive",
+    response_model=PaperDeepDiveResponse,
+    dependencies=[Depends(rate_limit("paper"))],
+)
 async def paper_deep_dive(
     arxiv_id: str,
     request: PaperDeepDiveRequest,

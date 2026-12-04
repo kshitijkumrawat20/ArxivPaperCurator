@@ -422,6 +422,8 @@ class OpenSearchClient:
                 chunk_data["embedding"] = chunk["embedding"]
 
                 action = {"_index": self.index_name, "_source": chunk_data}
+                if chunk_data.get("arxiv_id") is not None and chunk_data.get("chunk_index") is not None:
+                    action["_id"] = f"{chunk_data['arxiv_id']}:{chunk_data['chunk_index']}"
                 actions.append(action)
 
             success, failed = helpers.bulk(self.client, actions, refresh=True)

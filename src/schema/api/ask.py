@@ -1,6 +1,6 @@
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 class AskRequest(BaseModel):
@@ -102,7 +102,11 @@ class FeedbackRequest(BaseModel):
 
     trace_id: str = Field(..., description = "Langfuse trace ID from the response")
     score: float = Field(..., description = "Feedback score(0-1 or -1 to 1)", ge=-1, le=1)
-    comments: Optional[str] = Field(None, description = "Optional user comments for feedback")
+    comments: Optional[str] = Field(
+        None,
+        description="Optional user comments for feedback",
+        validation_alias=AliasChoices("comments", "comment"),
+    )
 
     class Config:
         json_schema_extra = {

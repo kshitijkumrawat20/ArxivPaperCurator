@@ -121,6 +121,20 @@ Requirements: Docker Compose, Node.js `>=20.9` and npm for the frontend, a Gemin
 
    OpenSearch Dashboards can be enabled separately with `docker compose --profile opensearch-dashboards up -d`; it is available at <http://localhost:5601>.
 
+### Metadata-first corpus backfill
+
+For a broad metadata/abstract corpus without downloading PDFs, run the resumable CLI from the repository root:
+
+```sh
+python -m tools.backfill_metadata --categories cs.AI,cs.LG,cs.CL,cs.CV,stat.ML --from-date 20250101 --to-date 20251231 --max-papers 1000 --batch-size 100 --checkpoint-file .data/metadata_backfill_checkpoint.json
+```
+
+The tool stores metadata in PostgreSQL and upserts the metadata index and stable-ID abstract chunks. It saves the checkpoint only after each batch is indexed; re-running the same command resumes safely. Omit date filters and `--max-papers` to continue through the full matching corpus. Use the same `--categories` and dates when resuming. For the scheduled Airflow DAG, set `ARXIV__SEARCH_CATEGORIES=cs.AI,cs.LG,cs.CL,cs.CV,stat.ML` in `.env`; this overrides the legacy `ARXIV__SEARCH_CATEGORY`.
+
+### Public-pilot rate limits
+
+Redis-backed sliding-window limits default to 15 requests per hour and IP for paper preparation/Deep Dive, and 60 per hour and IP for global ask, stream, agentic ask, and project matching. Configure `RATE_LIMIT__PAPER_MAX_REQUESTS`, `RATE_LIMIT__LLM_MAX_REQUESTS`, `RATE_LIMIT__WINDOW_SECONDS`, `RATE_LIMIT__ENABLED`, and `RATE_LIMIT__REDIS_TIMEOUT_SECONDS` in `.env`. If Redis is unavailable, the API continues with a per-process in-memory fallback; `429` responses include `Retry-After`.
+
 5. Optional local Ollama provider:
 
    Set `LLM_PROVIDER=ollama` and `OLLAMA_MODEL` in `.env`, then start the profile and fetch the configured model:
@@ -204,6 +218,7 @@ tools/
   capture_retrieval_snapshots.py
   prepare_relevance_review.py
   retrieval_eval.py
+  backfill_metadata.py              resumable metadata-first corpus indexing
 notebooks/
   week1_setup.ipynb, week2_arxiv_integration.ipynb
   week3/, week4/, week5/, week6/, week7/
@@ -211,8 +226,8 @@ notebooks/
 docs/
   API_REFERENCE.md                 complete backend/UI integration contract
 frontend/
-  src/app/                         Discover, Project Matcher, and Copilot routes
-  src/components/                  App shell, paper cards, and workbench drawer
+  src/app/                         Discover, Project Matcher, Copilot, and Paper Workbench routes
+  src/components/                  App shell, paper cards, and shared UI
   src/lib/api.ts                   typed client for the FastAPI endpoints
   package.json, tsconfig.json       Next.js, TypeScript, and Tailwind setup
 ```
