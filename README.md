@@ -15,18 +15,22 @@ Discover arXiv research, prepare selected papers, search indexed content, and ge
 - **Paper-scoped Q&A and Deep Dive:** keeps retrieval within one exact arXiv paper/version; Deep Dive returns a structured, evidence-referenced brief.
 - **Observability and optional integrations:** Langfuse traces, Airflow UI, OpenSearch Dashboards, optional Ollama and Telegram.
 - **Research workspace:** Next.js frontend for discovery, project matching, global RAG, and paper workbench workflows.
+- **Personal workspace:** optional Supabase OAuth, user-scoped saved papers/projects, and 10 daily research credits for authenticated generation workflows.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     Browser[Next.js research workspace] --> API[FastAPI]
+    Browser --> Supabase[Supabase Auth / OAuth]
+    Supabase -. ES256/RS256 JWKS .-> API
     Arxiv[arXiv API and PDFs] --> Airflow[Airflow 2.10.3 ingestion DAG]
     Airflow --> Docling[Docling PDF parser]
     Docling --> PG[(PostgreSQL 16<br/>paper records)]
     Airflow --> PG
     Airflow --> OS
     PG --> API
+    API --> PG
     API --> OS[(OpenSearch 2.19<br/>chunks index + metadata index)]
     API --> Redis[(Redis 7<br/>response cache)]
     API --> Jina[Jina embeddings API]
@@ -49,10 +53,12 @@ Versions below are the declared project constraints or Compose image tags—not 
 | Component | Version declared in project / Compose |
 |---|---|
 | Frontend | Next.js `^16.5.0`, React `^19.3.1`, TypeScript `^5.9.0`, Tailwind CSS `^4.1.0` |
+| Frontend authentication | Supabase JS `^2.120.0` (accepts Supabase `sb_publishable_...` keys) |
 | API Python | `>=3.13`; API image uses Python 3.13 |
 | Airflow container | Apache Airflow `2.10.3`, Python 3.12 |
 | Apache Airflow package constraint in `pyproject.toml` | `>=3.2.2` (separate from the Compose Airflow 2.10.3 image) |
 | FastAPI | `>=0.138.0` |
+| JWT validation | PyJWT with cryptography support; ES256/RS256 via Supabase JWKS and optional legacy HS256 |
 | Pydantic Settings | `>=2.14.2` |
 | SQLAlchemy | `>=1.4.36,<3.0.0` |
 | Docling | `>=2.108.0` |
@@ -84,6 +90,8 @@ Requirements: Docker Compose, Node.js `>=20.9` and npm for the frontend, a Gemin
    LANGFUSE__HOST=http://langfuse-web:3000
    ```
 
+   For authenticated saved state and daily credits, set `SUPABASE_URL` in the backend `.env`, then copy `frontend/.env.example` to `frontend/.env.local` and set `NEXT_PUBLIC_SUPABASE_URL` plus `NEXT_PUBLIC_SUPABASE_ANON_KEY` to your Supabase project URL and publishable (`sb_publishable_...`) key. Configure GitHub/Google providers and the frontend redirect URL (`http://localhost:3000/discover`) in the Supabase dashboard. The legacy `SUPABASE_JWT_SECRET` is optional and is only needed for HS256-signed JWTs; modern ES256/RS256 tokens are validated through Supabase JWKS.
+
    If enabling self-hosted Langfuse, set `LANGFUSE__ENABLED=true` and supply non-placeholder values for its Compose secrets (`LANGFUSE_NEXTAUTH_SECRET`, `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY`, `LANGFUSE_REDIS_PASSWORD`, `LANGFUSE_MINIO_ACCESS_KEY`, and `LANGFUSE_MINIO_SECRET_KEY`). Do not commit `.env` or expose this development stack publicly.
 
 2. Build and start the lean default stack (`api`, `postgres`, `opensearch`, and `redis`):
@@ -107,6 +115,8 @@ Requirements: Docker Compose, Node.js `>=20.9` and npm for the frontend, a Gemin
    ```
 
    It defaults to `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000`; copy `frontend/.env.example` to `frontend/.env.local` to override it.
+
+   Discovery remains usable without signing in. OAuth users receive 10 daily credits; one credit is charged by authenticated `prepare`, `deep-dive`, and `ask-agentic` requests. Profile and saved-workspace endpoints require a valid Supabase access token.
 
 4. Enable Airflow when you want to ingest papers, then trigger and monitor the DAG:
 
@@ -192,9 +202,9 @@ The default Compose launch starts only `api`, `postgres`, `opensearch`, and `red
 src/
   config.py, dependencies.py, main.py
   db/interfaces/                 database interfaces and PostgreSQL implementation
-  models/                        SQLAlchemy paper, brief, and checkpoint models
+  models/                        SQLAlchemy paper, brief, checkpoint, and user-workspace models
   respositories/                  database repositories (directory spelling as in source)
-  routers/                        health, search, ask/stream, paper, agentic ask
+  routers/                        health, search, ask/stream, paper, agentic ask, user workspace
   schema/
     api/                          request/response contracts
     arxiv/, common/, database/, embeddings/, indexing/, pdf_parser/
@@ -226,12 +236,12 @@ notebooks/
 docs/
   API_REFERENCE.md                 complete backend/UI integration contract
 frontend/
-  src/app/                         Discover, Project Matcher, Copilot, and Paper Workbench routes
-  src/components/                  App shell, paper cards, and shared UI
-  src/lib/api.ts                   typed client for the FastAPI endpoints
+  src/app/                         Public home, login, Discover, Matcher, Copilot, Saved Papers, Workbench
+  src/components/                  App shell, auth provider, paper cards, and shared UI
+  src/lib/api.ts                   typed, session-authenticated client for the FastAPI endpoints
   package.json, tsconfig.json       Next.js, TypeScript, and Tailwind setup
 ```
 
 ## Backend API
 
-See [`docs/API_REFERENCE.md`](./docs/API_REFERENCE.md) for all 14 registered routes, exact query/body validation, response shapes, error statuses, and environment settings. The live OpenAPI document is available at `/openapi.json`.
+See [`docs/API_REFERENCE.md`](./docs/API_REFERENCE.md) for all 20 registered routes, exact query/body validation, response shapes, error statuses, Supabase auth, daily credits, and environment settings. The live OpenAPI document is available at `/openapi.json`.

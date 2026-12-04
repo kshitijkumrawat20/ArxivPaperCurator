@@ -3,6 +3,7 @@
 import { ArrowUpRight, FileText } from "lucide-react";
 import Link from "next/link";
 import type { PaperPreview } from "@/lib/api";
+import { SavedPaperButton } from "@/components/saved-paper-button";
 
 function getAuthors(authors: PaperPreview["authors"]): string {
   if (!authors) return "Unknown authors";
@@ -31,10 +32,11 @@ export function PaperCard({
   const score = getScore(paper);
 
   return (
-    <Link
-      href={`/papers/${encodeURIComponent(paper.arxiv_id)}`}
-      className="surface-card group focus-ring block w-full rounded-xl p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-zinc-700/80 hover:bg-zinc-900/90 hover:shadow-[0_20px_56px_rgba(79,70,229,0.08)]"
-    >
+    <article className="surface-card group relative w-full rounded-xl transition duration-200 hover:-translate-y-0.5 hover:border-zinc-700/80 hover:bg-zinc-900/90 hover:shadow-[0_20px_56px_rgba(79,70,229,0.08)]">
+      <Link
+        href={`/papers/${encodeURIComponent(paper.arxiv_id)}`}
+        className="focus-ring block rounded-xl p-5 pr-14 text-left"
+      >
       <div className="mb-3 flex items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-2 text-[11px] text-zinc-500">
           {typeof index === "number" && (
@@ -98,6 +100,10 @@ export function PaperCard({
           {signals[0].evidence_excerpt}
         </div>
       )}
-    </Link>
+      </Link>
+      <div className="absolute right-4 top-4">
+        <SavedPaperButton arxivId={paper.arxiv_id} />
+      </div>
+    </article>
   );
 }

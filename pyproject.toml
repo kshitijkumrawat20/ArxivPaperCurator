@@ -21,6 +21,7 @@ dependencies = [
     "langgraph>=1.2.11",
     "opencv-python>=5.0.0.93",
     "opensearch-py>=3.2.0",
+    "PyJWT[crypto]>=2.10.1",
     "polyfactory>=3.3.0",
     "psycopg2-binary",
     "pydantic-settings>=2.14.2",

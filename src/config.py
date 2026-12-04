@@ -246,6 +246,8 @@ class Settings(BaseConfigSettings):
     ollama_model: str = "qwen2.5-coder:1.5b"
     ollama_timeout : int = 300 # atleast 5 min 
     cors_origins: str = ""
+    supabase_url: str = ""
+    supabase_jwt_secret: str = ""
 
     # Jina Ai embedding configurations 
     jina_api_key: str = "YOUR_JINA_API_KEY"

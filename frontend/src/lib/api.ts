@@ -1,3 +1,5 @@
+import { getSupabaseClient } from "@/lib/supabase";
+
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000"
 ).replace(/\/+$/, "");
@@ -301,6 +303,40 @@ export interface PaperSearchResponse {
   total: number;
 }
 
+export interface UserProfile {
+  user_id: string;
+  email: string | null;
+  daily_credits_remaining: number;
+  credits_reset_at: string;
+  saved_papers_count: number;
+  saved_projects_count: number;
+}
+
+export interface SavedPaper {
+  id: string;
+  user_id: string;
+  arxiv_id: string;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface SavedProject {
+  id: string;
+  user_id: string;
+  name: string;
+  description: string;
+  tech_stack: string[];
+  constraints: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface SavedProjectRequest {
+  name: string;
+  description: string;
+  tech_stack?: string[];
+  constraints?: Record<string, unknown>;
+}
+
 export interface PaperPreview {
   arxiv_id: string;
   title: string;
@@ -379,17 +415,44 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  await addAuthorizationHeader(headers);
 
   const response = await fetch(`${API_BASE_URL}${API_PREFIX}${path}`, {
     ...init,
     headers,
     cache: "no-store",
   });
+  if (typeof window !== "undefined" && consumesCredit(init?.method, path)) {
+    window.dispatchEvent(new Event("curator:workspace-refresh"));
+  }
   if (!response.ok) {
     const detail = await readErrorDetail(response);
     throw new ApiError(errorMessage(detail, response.status), response.status, detail);
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+async function addAuthorizationHeader(headers: Headers): Promise<void> {
+  if (headers.has("Authorization") || typeof window === "undefined") return;
+  const client = getSupabaseClient();
+  if (!client) return;
+  const {
+    data: { session },
+    error,
+  } = await client.auth.getSession();
+  if (error) throw error;
+  if (session?.access_token) {
+    headers.set("Authorization", `Bearer ${session.access_token}`);
+  }
+}
+
+function consumesCredit(method: string | undefined, path: string): boolean {
+  if ((method ?? "GET").toUpperCase() !== "POST") return false;
+  return (
+    path === "/ask-agentic" ||
+    /^\/papers\/[^/]+\/(?:prepare|deep-dive)$/.test(path)
+  );
 }
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
@@ -466,9 +529,11 @@ export async function* streamAsk(
   payload: AskRequest,
   signal?: AbortSignal,
 ): AsyncGenerator<StreamEvent> {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  await addAuthorizationHeader(headers);
   const response = await fetch(`${API_BASE_URL}${API_PREFIX}/stream`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(payload),
     signal,
     cache: "no-store",
@@ -560,4 +625,46 @@ export function listPapers(
   if (params.limit !== undefined) query.set("limit", String(params.limit));
   if (params.offset !== undefined) query.set("offset", String(params.offset));
   return request<PaperSearchResponse>(`/papers/?${query.toString()}`);
+}
+
+export function getMyProfile(): Promise<UserProfile> {
+  return request<UserProfile>("/me");
+}
+
+export function listSavedPapers(): Promise<SavedPaper[]> {
+  return request<SavedPaper[]>("/me/saved-papers");
+}
+
+export function savePaper(
+  payload: { arxiv_id: string; notes?: string | null },
+): Promise<SavedPaper> {
+  return request<SavedPaper>("/me/saved-papers", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function removeSavedPaper(arxivId: string): Promise<void> {
+  return request<void>(`/me/saved-papers/${encodeURIComponent(arxivId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function listSavedProjects(): Promise<SavedProject[]> {
+  return request<SavedProject[]>("/me/projects");
+}
+
+export function createSavedProject(
+  payload: SavedProjectRequest,
+): Promise<SavedProject> {
+  return request<SavedProject>("/me/projects", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function removeSavedProject(projectId: string): Promise<void> {
+  return request<void>(`/me/projects/${encodeURIComponent(projectId)}`, {
+    method: "DELETE",
+  });
 }

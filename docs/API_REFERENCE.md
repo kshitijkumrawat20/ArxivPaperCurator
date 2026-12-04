@@ -2,7 +2,7 @@
 
 Base URL in the default Compose setup: `http://localhost:8000`. The complete runtime contract is also published at `/docs` and `/openapi.json`.
 
-The routes listed below total **14** (the request list contains 14 distinct paths despite referring to 13). All request bodies are JSON except the bodyless prepare operation; streaming returns `text/plain` with Server-Sent Events-style `data:` frames.
+This reference covers **20 runtime routes**. All request bodies are JSON except the bodyless prepare operation and DELETE operations; streaming returns `text/plain` with Server-Sent Events-style `data:` frames. Supabase bearer authentication is optional for public discovery and RAG endpoints, but is required for all `/api/v1/me` routes. Authenticated `prepare`, `deep-dive`, and `ask-agentic` calls consume one daily research credit.
 
 ## Health and system
 
@@ -167,7 +167,7 @@ No JSON request body. Prepares only the exact requested arXiv ID/version: downlo
 
 **Response:** `arxiv_id`, `status` (literal `"ready"`), `parsed` (boolean), `indexed` (boolean), `chunks_indexed` (integer ≥ 0), and `reused_existing_content` (boolean).
 
-**Errors:** `404` paper not found; `422` PDF parse/extracted text failure; `429` per-IP request limit exceeded; `502` PDF download failure; `503` parsed-content persistence or indexing failure. An indexing failure may include `parsed_content_saved`, a retry instruction, and `indexing_stats`.
+**Errors:** `404` paper not found; `422` PDF parse/extracted text failure; `429` per-IP request limit or authenticated daily credits exhausted; `502` PDF download failure; `503` parsed-content persistence or indexing failure. An indexing failure may include `parsed_content_saved`, a retry instruction, and `indexing_stats`.
 
 ### `POST /api/v1/papers/{arxiv_id}/ask`
 
@@ -192,7 +192,7 @@ No JSON request body. Prepares only the exact requested arXiv ID/version: downlo
 
 Unavailable evidence is represented by the phrase `Unavailable from the retrieved paper evidence.` A valid stored compatible brief is returned with `cached: true`.
 
-**Errors:** `404` paper not found; `409` paper is not prepared/indexed; `422` no usable retrieved evidence; `429` per-IP request limit exceeded; `503` search, generation, or persistence unavailable; `504` generation timed out.
+**Errors:** `404` paper not found; `409` paper is not prepared/indexed; `422` no usable retrieved evidence; `429` per-IP request limit or authenticated daily credits exhausted; `503` search, generation, or persistence unavailable; `504` generation timed out.
 
 ### `GET /api/v1/papers/{arxiv_id}`
 
@@ -213,6 +213,79 @@ Lists stored PostgreSQL papers (the response can include large `raw_text` and pa
 
 **Errors:** `422` invalid pagination parameters; `500` database failure.
 
+## User workspace (Supabase Auth)
+
+Send `Authorization: Bearer <Supabase access_token>` to all workspace routes. The API verifies ES256/RS256 signatures using `{SUPABASE_URL}/auth/v1/.well-known/jwks.json`; legacy HS256 tokens are accepted only when `SUPABASE_JWT_SECRET` is configured. The first authenticated workspace or credit-charged request provisions a profile with 10 credits and a reset timestamp 24 hours in the future. Expired balances reset to 10 on the next authenticated workspace or charge request.
+
+### `GET /api/v1/me`
+
+Requires authentication. Returns the current user's profile and private workspace counts.
+
+**Response**
+
+```json
+{
+  "user_id": "supabase-user-sub",
+  "email": "researcher@example.com",
+  "daily_credits_remaining": 10,
+  "credits_reset_at": "2026-01-02T12:00:00Z",
+  "saved_papers_count": 0,
+  "saved_projects_count": 0
+}
+```
+
+**Errors:** `401` missing/invalid token; `503` Supabase signing keys are unavailable.
+
+### `GET /api/v1/me/saved-papers`
+
+Requires authentication. Returns only the caller's saved papers, newest first. Each item contains `id` (UUID), `user_id`, `arxiv_id`, nullable `notes`, and `created_at`.
+
+### `POST /api/v1/me/saved-papers`
+
+Requires authentication. Saving an already-saved `(user_id, arxiv_id)` is idempotent.
+
+**Request**
+
+| Field | Type | Default | Validation |
+|---|---|---|---|
+| `arxiv_id` | string | required | 1–100 characters |
+| `notes` | string or `null` | `null` | No explicit length bound |
+
+Returns the saved paper record with HTTP `201`.
+
+### `DELETE /api/v1/me/saved-papers/{arxiv_id}`
+
+Requires authentication; the arXiv identifier is the literal path value (URL-encode it when needed). Returns HTTP `204` with no body.
+
+**Errors:** `401` missing/invalid token; `404` the paper is not saved by this user.
+
+### `GET /api/v1/me/projects`
+
+Requires authentication. Returns only the caller's saved project profiles, newest first. Each record contains `id` (UUID), `user_id`, `name`, `description`, `tech_stack`, `constraints`, and `created_at`.
+
+### `POST /api/v1/me/projects`
+
+Requires authentication.
+
+**Request**
+
+| Field | Type | Default | Validation |
+|---|---|---|---|
+| `name` | string | required | 1–200 characters |
+| `description` | string | required | 1–2000 characters |
+| `tech_stack` | string array | `[]` | At most 20 entries |
+| `constraints` | JSON object | `{}` | Arbitrary JSON-compatible key/value content |
+
+Returns the saved project record with HTTP `201`.
+
+### `DELETE /api/v1/me/projects/{project_id}`
+
+Requires authentication; `project_id` must be a UUID. Deletes only a project owned by the caller and returns HTTP `204` with no body.
+
+**Errors:** `401` missing/invalid token; `404` project not found for this user; `422` invalid UUID.
+
+Authenticated `POST /api/v1/papers/{arxiv_id}/prepare`, `POST /api/v1/papers/{arxiv_id}/deep-dive`, and `POST /api/v1/ask-agentic` consume one credit per successful dependency check, including requests that later fail during generation. When no credits remain they return `429` with a `Retry-After` header and a `detail` object containing `code: "daily_credits_exhausted"`, a message, and `credits_reset_at`. Requests without a token remain usable and do not consume credits.
+
 ## Environment variables
 
 Settings are defined in `src/config.py`; nested settings use double underscores. `.env.example` is a template, and Compose also injects service hostnames. The table shows the application setting names (not every Compose-internal variable).
@@ -226,6 +299,8 @@ Settings are defined in `src/config.py`; nested settings use double underscores.
 | `OLLAMA_MODEL` | `qwen2.5-coder:1.5b` | Ollama model. |
 | `OLLAMA_TIMEOUT` | `300` seconds | Ollama HTTP timeout. |
 | `CORS_ORIGINS` | empty | Optional comma-separated browser origins added to the default `http://localhost:3000` and `http://127.0.0.1:3000` origins. |
+| `SUPABASE_URL` | empty | Supabase project URL; empty disables optional token decoding and local unauthenticated use remains available. |
+| `SUPABASE_JWT_SECRET` | empty | Optional legacy HS256 JWT secret; do not set for normal ES256/RS256 JWKS validation. |
 | `ARXIV__TIMEOUT_SECONDS` | `30` seconds | arXiv API request timeout. |
 | `JINA_API_KEY` | placeholder | Jina embedding credential. Hybrid search needs embeddings; relevant flows can fall back to BM25. |
 | `POSTGRES_DATABASE_URL` | local PostgreSQL URL | Application database; Compose sets its `postgres` service URL. |
@@ -258,6 +333,8 @@ Settings are defined in `src/config.py`; nested settings use double underscores.
 `src/config.py` also defines additional arXiv retry/concurrency, parser, chunking, OpenSearch, Langfuse, Redis, database-pool, and application metadata settings. Use their corresponding field names with the prefixes shown above.
 
 Rate-limited endpoints return `429` with a JSON `detail` object containing `code: "rate_limit_exceeded"` and a message, plus a `Retry-After` header in seconds. Redis provides shared limits across API workers; when unavailable, a process-local sliding window is used, so limits are then independent per worker.
+
+For frontend OAuth, configure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `frontend/.env.local`; the key can be the current `sb_publishable_...` format. Enable GitHub and Google providers in Supabase and allow the frontend's `/discover` redirect URL.
 
 ## Metadata-first corpus backfill
 

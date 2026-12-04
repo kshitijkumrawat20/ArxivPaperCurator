@@ -5,14 +5,18 @@ import {
   ArrowDown,
   ArrowUpRight,
   ArrowUp,
+  Bookmark,
   Command,
   CornerDownLeft,
   Compass,
   FlaskConical,
+  LogIn,
+  LogOut,
   Menu,
   MessageSquareText,
   Search,
   Sparkles,
+  UserRound,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -25,11 +29,13 @@ import {
   type HealthResponse,
   type SearchHit,
 } from "@/lib/api";
+import { useAuth } from "@/components/auth-provider";
 
 const navigation = [
-  { href: "/", label: "Discover & Radar", icon: Compass },
+  { href: "/discover", label: "Discover & Radar", icon: Compass },
   { href: "/match", label: "Project Matcher", icon: FlaskConical },
   { href: "/copilot", label: "Research Copilot", icon: MessageSquareText },
+  { href: "/saved", label: "Saved Papers", icon: Bookmark },
 ];
 
 type PaletteItem = {
@@ -44,6 +50,7 @@ const arxivIdPattern = /^\d{4}\.\d{4,5}(?:v\d+)?$/i;
 export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
   const router = useRouter();
+  const { user, profile, loading: authLoading, signOut } = useAuth();
   const isPaperWorkspace = pathname.startsWith("/papers/");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
@@ -54,6 +61,8 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   const [searchError, setSearchError] = useState<string | null>(null);
   const [activePaletteIndex, setActivePaletteIndex] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [authActionError, setAuthActionError] = useState<string | null>(null);
   const paletteInputRef = useRef<HTMLInputElement | null>(null);
 
   const paletteItems = useMemo<PaletteItem[]>(() => {
@@ -226,6 +235,8 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         ? "Operational"
         : "Connecting";
 
+  if (pathname === "/" || pathname === "/login") return <>{children}</>;
+
   return (
     <div className="min-h-screen">
         <aside
@@ -234,7 +245,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
           }`}
         >
           <Link
-            href="/"
+            href={user ? "/discover" : "/"}
             className="focus-ring mb-9 flex items-center gap-3 rounded-xl px-2 py-1.5"
             onClick={() => setMobileNavOpen(false)}
           >
@@ -299,12 +310,14 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             </button>
             <div className="mt-5 flex items-center gap-2 border-t border-zinc-800/70 px-2 pt-4">
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-indigo-400/25 to-emerald-400/20 text-xs font-medium text-indigo-100">
-                AC
+                {user?.email?.slice(0, 1).toUpperCase() ?? "A"}
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-medium text-zinc-300">Research workspace</div>
+                <div className="truncate text-xs font-medium text-zinc-300">
+                  {user?.email ?? "Research workspace"}
+                </div>
                 <div className="mt-0.5 truncate font-mono text-[10px] text-zinc-600">
-                  LOCAL INSTANCE
+                  {user ? "SIGNED IN" : "PUBLIC WORKSPACE"}
                 </div>
               </div>
             </div>
@@ -374,6 +387,57 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                   <Command size={9} className="inline" /> K
                 </kbd>
               </button>
+              {user ? (
+                <div className="relative flex items-center gap-2">
+                  <span className="hidden rounded-full border border-emerald-400/15 bg-emerald-400/[0.05] px-2.5 py-1.5 font-mono text-[10px] text-emerald-200/80 sm:inline">
+                    {profile?.daily_credits_remaining ?? (authLoading ? "…" : "—")}/10 credits
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Open account menu"
+                    aria-expanded={userMenuOpen}
+                    onClick={() => setUserMenuOpen((open) => !open)}
+                    className="focus-ring flex h-8 w-8 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 text-zinc-200 transition hover:border-indigo-300/40"
+                  >
+                    <UserRound size={15} />
+                  </button>
+                  {userMenuOpen && (
+                    <div className="absolute right-0 top-11 z-40 w-56 rounded-xl border border-zinc-700/80 bg-[#111113] p-2 shadow-2xl shadow-black/60">
+                      <div className="truncate px-2 py-2 text-[11px] text-zinc-400">
+                        {user.email ?? "Signed in"}
+                      </div>
+                      <div className="mx-2 border-t border-zinc-800/80" />
+                      {authActionError && (
+                        <div role="alert" className="px-2 py-2 text-[10px] text-rose-300">
+                          {authActionError}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void signOut().then(
+                            () => setUserMenuOpen(false),
+                            (error: unknown) =>
+                              setAuthActionError(
+                                error instanceof Error ? error.message : "Could not sign out.",
+                              ),
+                          )
+                        }
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+                      >
+                        <LogOut size={14} /> Sign out
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <Link
+                  href="/login"
+                  className="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-zinc-700/80 px-3 py-2 text-[11px] text-zinc-300 transition hover:border-indigo-300/30 hover:text-white"
+                >
+                  <LogIn size={13} /> Sign in
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}

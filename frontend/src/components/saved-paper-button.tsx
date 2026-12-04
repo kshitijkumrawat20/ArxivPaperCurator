@@ -1,0 +1,56 @@
+"use client";
+
+import { Bookmark } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { useAuth } from "@/components/auth-provider";
+
+export function SavedPaperButton({
+  arxivId,
+  compact = false,
+}: Readonly<{ arxivId: string; compact?: boolean }>) {
+  const router = useRouter();
+  const { user, savedPaperIds, savePaper, removeSavedPaper } = useAuth();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const saved = savedPaperIds.has(arxivId);
+
+  async function toggleSaved() {
+    if (!user) {
+      router.push("/login");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      if (saved) await removeSavedPaper(arxivId);
+      else await savePaper(arxivId);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Could not save this paper.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={saved ? "Remove saved paper" : "Save paper"}
+      aria-pressed={saved}
+      title={error ?? (saved ? "Saved to your library" : "Save paper")}
+      disabled={loading}
+      onClick={() => void toggleSaved()}
+      className={`focus-ring inline-flex items-center justify-center rounded-lg border transition disabled:opacity-50 ${
+        compact ? "h-8 w-8" : "h-8 w-8"
+      } ${
+        saved
+          ? "border-indigo-300/20 bg-indigo-300/[0.08] text-indigo-200"
+          : error
+            ? "border-rose-300/20 text-rose-200"
+            : "border-zinc-800/80 bg-zinc-950/75 text-zinc-500 hover:border-zinc-700 hover:text-zinc-200"
+      }`}
+    >
+      <Bookmark size={14} fill={saved ? "currentColor" : "none"} />
+    </button>
+  );
+}

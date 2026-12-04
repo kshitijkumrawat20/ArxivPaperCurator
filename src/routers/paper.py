@@ -6,6 +6,7 @@ from src.dependencies import (
     ArxivDep, CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep,
     PDFParserDep, SessionDep, SettingsDep,
 )
+from src.dependencies import consume_user_credit
 from src.schema.api.ask import PaperAskRequest, PaperAskResponse
 from src.schema.api.deep_dive import PaperDeepDiveRequest, PaperDeepDiveResponse, PaperPreparationResponse
 from src.schema.api.project_match import ProjectMatchRequest, ProjectMatchResponse
@@ -131,7 +132,7 @@ def research_radar(
 @router.post(
     "/{arxiv_id}/prepare",
     response_model=PaperPreparationResponse,
-    dependencies=[Depends(rate_limit("paper"))],
+    dependencies=[Depends(rate_limit("paper")), Depends(consume_user_credit)],
 )
 async def prepare_paper(
     arxiv_id: str,
@@ -178,7 +179,7 @@ async def prepare_paper(
 @router.post(
     "/{arxiv_id}/deep-dive",
     response_model=PaperDeepDiveResponse,
-    dependencies=[Depends(rate_limit("paper"))],
+    dependencies=[Depends(rate_limit("paper")), Depends(consume_user_credit)],
 )
 async def paper_deep_dive(
     arxiv_id: str,

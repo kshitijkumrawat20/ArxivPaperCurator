@@ -24,6 +24,7 @@ import { CopyButton } from "@/components/copy-button";
 import { MarkdownContent } from "@/components/markdown-content";
 import { PaperCard } from "@/components/paper-card";
 import { ErrorBanner, ProgressList } from "@/components/request-status";
+import { SavedPaperButton } from "@/components/saved-paper-button";
 import { DeepDiveSkeleton, PaperReaderSkeleton } from "@/components/skeletons";
 import {
   ApiError,
@@ -553,7 +554,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                 document.referrer &&
                 new URL(document.referrer).origin === window.location.origin;
               if (window.history.length > 1 && sameOriginReferrer) router.back();
-              else router.push("/");
+              else router.push("/discover");
             }}
             className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-xs text-zinc-500 transition hover:bg-zinc-800/70 hover:text-zinc-200"
           >
@@ -594,6 +595,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               className="rounded-full border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5 text-[10px] hover:border-zinc-700"
             />
           )}
+          {paper && <SavedPaperButton arxivId={arxivId} />}
           <button
             type="button"
             onClick={() => void handlePrepare()}

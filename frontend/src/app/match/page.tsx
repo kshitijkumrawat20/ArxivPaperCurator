@@ -2,11 +2,15 @@
 
 import {
   ArrowRight,
+  BookmarkPlus,
+  FolderOpen,
   FlaskConical,
   Loader2,
   Sparkles,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useAuth } from "@/components/auth-provider";
 import { PaperCard } from "@/components/paper-card";
 import { ErrorBanner, ProgressList } from "@/components/request-status";
 import {
@@ -56,6 +60,8 @@ function splitList(value: string): string[] {
 }
 
 export default function ProjectMatcherPage() {
+  const router = useRouter();
+  const { user, savedProjects, createProject } = useAuth();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [technologies, setTechnologies] = useState("");
@@ -67,6 +73,9 @@ export default function ProjectMatcherPage() {
   const [response, setResponse] = useState<ProjectMatchResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedSavedProject, setSelectedSavedProject] = useState("");
+  const [savingProject, setSavingProject] = useState(false);
+  const [savedProjectMessage, setSavedProjectMessage] = useState<string | null>(null);
 
   function applySample(sample: (typeof samples)[number]) {
     setTitle(sample.title);
@@ -96,6 +105,59 @@ export default function ProjectMatcherPage() {
       date_to: dateTo || null,
       top_k: topK,
     };
+  }
+
+  function loadSavedProject(projectId: string) {
+    setSelectedSavedProject(projectId);
+    const project = savedProjects.find((item) => item.id === projectId);
+    if (!project) return;
+    const constraints = project.constraints;
+    const listValue = (value: unknown) =>
+      Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+    setTitle(project.name);
+    setDescription(project.description);
+    setTechnologies(project.tech_stack.join(", "));
+    setInterests(listValue(constraints.research_interests).join(", "));
+    setCategories(listValue(constraints.categories));
+    setDateFrom(typeof constraints.date_from === "string" ? constraints.date_from : "");
+    setDateTo(typeof constraints.date_to === "string" ? constraints.date_to : "");
+    setTopK(typeof constraints.top_k === "number" ? constraints.top_k : 10);
+    setSavedProjectMessage(`Loaded “${project.name}”.`);
+  }
+
+  async function saveCurrentProject() {
+    if (!user) {
+      router.push("/login");
+      return;
+    }
+    if (!description.trim()) {
+      setSavedProjectMessage("Add a project description before saving.");
+      return;
+    }
+    setSavingProject(true);
+    setSavedProjectMessage(null);
+    try {
+      const project = await createProject({
+        name: title.trim() || description.trim().slice(0, 80),
+        description: description.trim(),
+        tech_stack: splitList(technologies),
+        constraints: {
+          research_interests: splitList(interests),
+          categories,
+          date_from: dateFrom || null,
+          date_to: dateTo || null,
+          top_k: topK,
+        },
+      });
+      setSelectedSavedProject(project.id);
+      setSavedProjectMessage("Project saved to your workspace.");
+    } catch (saveError) {
+      setSavedProjectMessage(
+        saveError instanceof Error ? saveError.message : "Could not save this project.",
+      );
+    } finally {
+      setSavingProject(false);
+    }
   }
 
   async function runMatch(payload: ProjectMatchRequest) {
@@ -149,6 +211,39 @@ export default function ProjectMatcherPage() {
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-sm font-medium text-zinc-200">Your project</h2>
             <Sparkles size={15} className="text-indigo-300/70" />
+          </div>
+          <div className="mb-5 rounded-lg border border-zinc-800/80 bg-zinc-950/45 p-3">
+            <label htmlFor="saved-project" className="mb-2 flex items-center gap-1.5 text-[10px] text-zinc-500">
+              <FolderOpen size={12} /> Saved project
+            </label>
+            <div className="flex gap-2">
+              <select
+                id="saved-project"
+                value={selectedSavedProject}
+                onChange={(event) => loadSavedProject(event.target.value)}
+                disabled={!user || savedProjects.length === 0}
+                className="focus-ring min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-2 text-[11px] text-zinc-300 outline-none disabled:text-zinc-600"
+              >
+                <option value="">
+                  {!user ? "Sign in to load saved projects" : "Choose a saved project"}
+                </option>
+                {savedProjects.map((project) => (
+                  <option key={project.id} value={project.id}>{project.name}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => void saveCurrentProject()}
+                disabled={savingProject}
+                title="Save current project profile"
+                className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-indigo-300/15 bg-indigo-300/[0.05] px-2.5 text-[10px] text-indigo-100/80 transition hover:border-indigo-300/30 disabled:opacity-50"
+              >
+                <BookmarkPlus size={13} /> {savingProject ? "Saving" : "Save"}
+              </button>
+            </div>
+            {savedProjectMessage && (
+              <p role="status" className="mt-2 text-[10px] text-zinc-500">{savedProjectMessage}</p>
+            )}
           </div>
           <label className="mb-1.5 block text-[11px] text-zinc-500" htmlFor="project-title">
             Project title <span className="text-zinc-700">optional</span>
