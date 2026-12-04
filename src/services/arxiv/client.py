@@ -130,7 +130,9 @@ class ArxivClient:
                     logger.info(f"Rate limiting in effect. Sleeping for {sleep_time:.2f} seconds before making the next request.")
                     await asyncio.sleep(sleep_time)
             
-            async with httpx.AsyncClient(timeout = self.timeout_seconds) as client:
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds, follow_redirects=True
+            ) as client:
                 response = await client.get(url)
                 self._last_request_time = time.time()  # Update the last request time after the request is made
                 response.raise_for_status()  # Raise an error for bad responses (4xx or 5xx)
@@ -170,7 +172,7 @@ class ArxivClient:
         url = f"{self.base_url}?{urlencode(params, quote_via=quote, safe=safe)}"
         
         try:
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(follow_redirects=True) as client:
                 response = await client.get(url)
                 response.raise_for_status()
                 xml_data = response.text
@@ -434,7 +436,9 @@ class ArxivClient:
 
         for attempt in range(max_retries):
             try:
-                async with httpx.AsyncClient(timeout=float(self.timeout_seconds)) as client:
+                async with httpx.AsyncClient(
+                    timeout=float(self.timeout_seconds), follow_redirects=True
+                ) as client:
                     async with client.stream("GET", url) as response:
                         response.raise_for_status()
                         content_length = response.headers.get("content-length")

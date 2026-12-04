@@ -257,6 +257,52 @@ class TestArxivClient:
             assert pdf_path is not None
             assert pdf_path.name == "2024.0001v1.pdf"
 
+    @pytest.mark.asyncio
+    async def test_download_paper_pdf_follows_arxiv_redirect(
+        self, tmp_path, monkeypatch
+    ):
+        """arXiv redirects the .pdf URL to a path without the suffix."""
+        from src.config import ArxivSettings
+
+        client = ArxivClient(
+            ArxivSettings(
+                pdf_cache_dir=str(tmp_path),
+                rate_limit_delay=0,
+                download_max_retries=1,
+            )
+        )
+        requested_paths = []
+        final_pdf = b"%PDF-1.7 redirected content"
+
+        def respond(request):
+            requested_paths.append(request.url.path)
+            if request.url.path == "/pdf/2501.00001.pdf":
+                return httpx.Response(
+                    301,
+                    headers={"Location": "/pdf/2501.00001"},
+                    request=request,
+                )
+            return httpx.Response(200, content=final_pdf, request=request)
+
+        original_async_client = httpx.AsyncClient
+
+        def mock_transport_client(*args, **kwargs):
+            assert kwargs["follow_redirects"] is True
+            return original_async_client(
+                *args, transport=httpx.MockTransport(respond), **kwargs
+            )
+
+        monkeypatch.setattr(
+            "src.services.arxiv.client.httpx.AsyncClient", mock_transport_client
+        )
+        monkeypatch.setattr("src.services.arxiv.client.asyncio.sleep", AsyncMock())
+
+        pdf_path = await client.download_paper_pdf("2501.00001")
+
+        assert pdf_path == tmp_path / "2501.00001.pdf"
+        assert pdf_path.read_bytes() == final_pdf
+        assert requested_paths == ["/pdf/2501.00001.pdf", "/pdf/2501.00001"]
+
     def test_rate_limiting(self, arxiv_client):
         """Test rate limiting delay calculation."""
         import time
