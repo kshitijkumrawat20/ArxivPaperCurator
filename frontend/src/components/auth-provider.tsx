@@ -6,9 +6,10 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
-import type { Provider, Session, User } from "@supabase/supabase-js";
+import { useAuth as useClerkAuth, useUser } from "@clerk/nextjs";
 import {
   createSavedProject,
   getMyProfile,
@@ -17,25 +18,24 @@ import {
   removeSavedPaper as removeSavedPaperRequest,
   removeSavedProject as removeSavedProjectRequest,
   savePaper as savePaperRequest,
+  setClerkTokenGetter,
   type SavedPaper,
   type SavedProject,
   type SavedProjectRequest,
   type UserProfile,
 } from "@/lib/api";
-import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 
 interface AuthContextValue {
-  session: Session | null;
-  user: User | null;
+  user: {
+    id: string;
+    primaryEmailAddress?: { emailAddress: string } | null;
+  } | null;
   profile: UserProfile | null;
   savedPapers: SavedPaper[];
   savedPaperIds: Set<string>;
   savedProjects: SavedProject[];
   loading: boolean;
-  configured: boolean;
   error: string | null;
-  signInWithOAuth: (provider: Provider) => Promise<void>;
-  signOut: () => Promise<void>;
   refreshWorkspace: () => Promise<void>;
   savePaper: (arxivId: string) => Promise<void>;
   removeSavedPaper: (arxivId: string) => Promise<void>;
@@ -46,13 +46,15 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: Readonly<{ children: React.ReactNode }>) {
-  const [session, setSession] = useState<Session | null>(null);
+  const { user, isLoaded } = useUser();
+  const { getToken } = useClerkAuth();
+  const activeUserId = useRef<string | null>(user?.id ?? null);
+  activeUserId.current = user?.id ?? null;
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [savedPapers, setSavedPapers] = useState<SavedPaper[]>([]);
   const [savedProjects, setSavedProjects] = useState<SavedProject[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const configured = isSupabaseConfigured();
 
   const clearWorkspace = useCallback(() => {
     setProfile(null);
@@ -61,17 +63,7 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
   }, []);
 
   const refreshWorkspace = useCallback(async () => {
-    const client = getSupabaseClient();
-    if (!client) {
-      clearWorkspace();
-      return;
-    }
-    const {
-      data: { session: activeSession },
-      error: sessionError,
-    } = await client.auth.getSession();
-    if (sessionError) throw sessionError;
-    if (!activeSession) {
+    if (!user) {
       clearWorkspace();
       return;
     }
@@ -80,56 +72,39 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
       listSavedPapers(),
       listSavedProjects(),
     ]);
+    if (activeUserId.current !== user.id) return;
     setProfile(nextProfile);
     setSavedPapers(nextPapers);
     setSavedProjects(nextProjects);
     setError(null);
-  }, [clearWorkspace]);
+  }, [clearWorkspace, user]);
 
   useEffect(() => {
-    const client = getSupabaseClient();
-    if (!client) {
+    setClerkTokenGetter(getToken);
+    return () => setClerkTokenGetter(null);
+  }, [getToken]);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    let active = true;
+    if (!user) {
+      clearWorkspace();
+      setError(null);
       setLoading(false);
-      return;
+      return () => {
+        active = false;
+      };
     }
 
-    let active = true;
-    const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      if (!nextSession) {
-        clearWorkspace();
-        setError(null);
-      } else {
-        window.setTimeout(() => {
-          void refreshWorkspace().catch((refreshError: unknown) => {
-            if (active) {
-              setError(
-                refreshError instanceof Error
-                  ? refreshError.message
-                  : "Could not load your workspace.",
-              );
-            }
-          });
-        }, 0);
-      }
-    });
-
-    void client.auth
-      .getSession()
-      .then(({ data, error: sessionError }) => {
-        if (!active) return;
-        if (sessionError) throw sessionError;
-        setSession(data.session);
-        if (data.session) {
-          return refreshWorkspace();
-        }
-      })
+    clearWorkspace();
+    setLoading(true);
+    void refreshWorkspace()
       .catch((loadError: unknown) => {
         if (active) {
           setError(
             loadError instanceof Error
               ? loadError.message
-              : "Could not initialize authentication.",
+              : "Could not load your workspace.",
           );
         }
       })
@@ -139,9 +114,8 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
 
     return () => {
       active = false;
-      listener.subscription.unsubscribe();
     };
-  }, [clearWorkspace, refreshWorkspace]);
+  }, [clearWorkspace, isLoaded, refreshWorkspace, user]);
 
   useEffect(() => {
     const refresh = () => {
@@ -156,29 +130,6 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
     window.addEventListener("curator:workspace-refresh", refresh);
     return () => window.removeEventListener("curator:workspace-refresh", refresh);
   }, [refreshWorkspace]);
-
-  const signInWithOAuth = useCallback(async (provider: Provider) => {
-    const client = getSupabaseClient();
-    if (!client) {
-      throw new Error(
-        "Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to enable sign-in.",
-      );
-    }
-    const { error: signInError } = await client.auth.signInWithOAuth({
-      provider,
-      options: { redirectTo: `${window.location.origin}/discover` },
-    });
-    if (signInError) throw signInError;
-  }, []);
-
-  const signOut = useCallback(async () => {
-    const client = getSupabaseClient();
-    if (!client) return;
-    const { error: signOutError } = await client.auth.signOut();
-    if (signOutError) throw signOutError;
-    setSession(null);
-    clearWorkspace();
-  }, [clearWorkspace]);
 
   const savePaper = useCallback(async (arxivId: string) => {
     const savedPaper = await savePaperRequest({ arxiv_id: arxivId });
@@ -229,17 +180,13 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
 
   const value = useMemo<AuthContextValue>(
     () => ({
-      session,
-      user: session?.user ?? null,
+      user: user ?? null,
       profile,
       savedPapers,
       savedPaperIds: new Set(savedPapers.map((paper) => paper.arxiv_id)),
       savedProjects,
-      loading,
-      configured,
+      loading: !isLoaded || loading,
       error,
-      signInWithOAuth,
-      signOut,
       refreshWorkspace,
       savePaper,
       removeSavedPaper,
@@ -247,9 +194,9 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
       removeSavedProject,
     }),
     [
-      configured,
       createProject,
       error,
+      isLoaded,
       loading,
       profile,
       refreshWorkspace,
@@ -258,9 +205,7 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
       savePaper,
       savedPapers,
       savedProjects,
-      session,
-      signInWithOAuth,
-      signOut,
+      user,
     ],
   );
 

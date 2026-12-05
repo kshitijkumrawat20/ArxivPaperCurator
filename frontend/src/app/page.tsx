@@ -10,8 +10,9 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { SignInButton, SignUpButton, UserButton } from "@clerk/nextjs";
 import Link from "next/link";
-import { OAuthButtons } from "@/components/oauth-buttons";
+import { AuthButtons } from "@/components/auth-buttons";
 import { useAuth } from "@/components/auth-provider";
 
 const capabilities = [
@@ -39,7 +40,7 @@ const capabilities = [
 ];
 
 export default function HomePage() {
-  const { user } = useAuth();
+  const { user, profile, loading: authLoading } = useAuth();
 
   return (
     <main className="min-h-screen overflow-hidden bg-[#09090b] text-zinc-100">
@@ -58,19 +59,25 @@ export default function HomePage() {
             Explore live feed
           </Link>
           {user ? (
-            <Link
-              href="/discover"
-              className="focus-ring inline-flex items-center gap-2 rounded-lg bg-zinc-100 px-3.5 py-2 text-xs font-medium text-zinc-950 transition hover:bg-white"
-            >
-              Open workspace <ArrowRight size={13} />
-            </Link>
+            <div className="flex items-center gap-2">
+              <span className="hidden rounded-full border border-emerald-400/15 bg-emerald-400/[0.05] px-2.5 py-1.5 font-mono text-[10px] text-emerald-200/80 sm:inline">
+                {profile?.daily_credits_remaining ?? (authLoading ? "…" : "—")}/10 credits
+              </span>
+              <UserButton />
+            </div>
           ) : (
-            <Link
-              href="/login"
-              className="focus-ring rounded-lg border border-zinc-800 px-3.5 py-2 text-xs text-zinc-300 transition hover:border-zinc-700 hover:text-white"
-            >
-              Sign in
-            </Link>
+            <div className="flex items-center gap-2">
+              <SignInButton mode="modal" fallbackRedirectUrl="/discover">
+                <button className="focus-ring rounded-lg border border-zinc-800 px-3.5 py-2 text-xs text-zinc-300 transition hover:border-zinc-700 hover:text-white">
+                  Sign in
+                </button>
+              </SignInButton>
+              <SignUpButton mode="modal" fallbackRedirectUrl="/discover">
+                <button className="focus-ring rounded-lg border border-zinc-800 px-3.5 py-2 text-xs text-zinc-300 transition hover:border-zinc-700 hover:text-white">
+                  Sign up
+                </button>
+              </SignUpButton>
+            </div>
           )}
         </nav>
       </header>
@@ -101,7 +108,7 @@ export default function HomePage() {
                 Continue to your workspace <ArrowRight size={15} />
               </Link>
             ) : (
-              <OAuthButtons compact />
+              <AuthButtons compact />
             )}
             <Link
               href="/discover"

@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from src import dependencies
 from src.dependencies import AuthenticatedUser
@@ -22,26 +22,24 @@ def _credentials(token="signed-token"):
     return HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
 
 
-def test_optional_user_allows_local_use_without_supabase_url():
-    settings = SimpleNamespace(supabase_url="", supabase_jwt_secret="")
+def test_optional_user_allows_local_use_without_clerk_jwks_url():
+    settings = SimpleNamespace(clerk_jwks_url="")
 
     assert dependencies.get_optional_user(_request(settings), _credentials()) is None
 
 
-def test_optional_user_verifies_es256_with_cached_jwks(monkeypatch):
+def test_optional_user_verifies_rs256_with_cached_jwks(monkeypatch):
     settings = SimpleNamespace(
-        supabase_url="https://project.supabase.co/",
-        supabase_jwt_secret="",
+        clerk_jwks_url="https://clerk.example.com/.well-known/jwks.json",
     )
     expected_payload = {
-        "sub": "user-123",
+        "sub": "user_123",
         "email": "researcher@example.com",
-        "iss": "https://project.supabase.co/auth/v1",
-        "aud": "authenticated",
+        "iss": "https://clerk.example.com",
         "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
     }
-    signing_key = ec.generate_private_key(ec.SECP256R1())
-    token = jwt.encode(expected_payload, signing_key, algorithm="ES256", headers={"kid": "test-key"})
+    signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    token = jwt.encode(expected_payload, signing_key, algorithm="RS256", headers={"kid": "test-key"})
 
     class FakeJwksClient:
         def get_signing_key_from_jwt(self, token):
@@ -50,42 +48,19 @@ def test_optional_user_verifies_es256_with_cached_jwks(monkeypatch):
 
     token_value = token
     def fake_jwks_client(url):
-        assert url == "https://project.supabase.co"
+        assert url == "https://clerk.example.com/.well-known/jwks.json"
         return FakeJwksClient()
 
     monkeypatch.setattr(dependencies, "_jwks_client", fake_jwks_client)
 
     user = dependencies.get_optional_user(_request(settings), _credentials(token))
 
-    assert user == AuthenticatedUser(user_id="user-123", email="researcher@example.com")
-
-
-def test_optional_user_supports_configured_hs256_fallback():
-    settings = SimpleNamespace(
-        supabase_url="https://project.supabase.co",
-        supabase_jwt_secret="legacy-secret-with-at-least-32-bytes",
-    )
-    payload = {
-        "sub": "user-456",
-        "aud": "authenticated",
-        "iss": "https://project.supabase.co/auth/v1",
-        "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
-    }
-    token = jwt.encode(
-        payload,
-        "legacy-secret-with-at-least-32-bytes",
-        algorithm="HS256",
-    )
-
-    user = dependencies.get_optional_user(_request(settings), _credentials(token))
-
-    assert user == AuthenticatedUser(user_id="user-456", email=None)
+    assert user == AuthenticatedUser(user_id="user_123", email="researcher@example.com")
 
 
 def test_optional_user_rejects_invalid_token():
     settings = SimpleNamespace(
-        supabase_url="https://project.supabase.co",
-        supabase_jwt_secret="",
+        clerk_jwks_url="https://clerk.example.com/.well-known/jwks.json",
     )
     with pytest.raises(HTTPException) as error:
         dependencies.get_optional_user(_request(settings), _credentials("not-a-jwt"))
@@ -160,3 +135,12 @@ def test_deduct_user_credit_decrements_only_the_authenticated_profile(profile_se
         .daily_credits_remaining
         == 10
     )
+
+
+def test_workspace_models_limit_user_ids_to_clerk_subject_length():
+    from src.models.saved_paper import SavedPaper
+    from src.models.saved_project import SavedProject
+
+    assert UserProfile.__table__.c.user_id.type.length == 128
+    assert SavedPaper.__table__.c.user_id.type.length == 128
+    assert SavedProject.__table__.c.user_id.type.length == 128

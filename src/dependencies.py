@@ -2,6 +2,7 @@ from functools import lru_cache
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Generator, Optional
+from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -37,56 +38,58 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 
 @lru_cache(maxsize=8)
-def _jwks_client(supabase_url: str) -> PyJWKClient:
-    jwks_url = f"{supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
-    return PyJWKClient(jwks_url, cache_keys=True, lifespan=3600, timeout=5)
+def _jwks_client(clerk_jwks_url: str) -> PyJWKClient:
+    return PyJWKClient(clerk_jwks_url, cache_keys=True, lifespan=3600, timeout=5)
+
+
+def _clerk_issuer(clerk_jwks_url: str) -> str:
+    parsed_url = urlsplit(clerk_jwks_url)
+    if (
+        parsed_url.scheme != "https"
+        or not parsed_url.netloc
+        or parsed_url.path != "/.well-known/jwks.json"
+        or parsed_url.query
+        or parsed_url.fragment
+    ):
+        raise ValueError("CLERK_JWKS_URL must be an HTTPS Clerk JWKS URL")
+    return f"{parsed_url.scheme}://{parsed_url.netloc}"
 
 
 def get_optional_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Security(bearer_scheme),
 ) -> AuthenticatedUser | None:
-    """Verify a Supabase access token, while allowing local unauthenticated use."""
+    """Verify a Clerk session token, while allowing local unauthenticated use."""
     if credentials is None:
         return None
 
     settings = getattr(request.app.state, "settings", None)
     if settings is None:
         settings = get_settings()
-    supabase_url = settings.supabase_url.strip().rstrip("/")
-    if not supabase_url:
+    clerk_jwks_url = settings.clerk_jwks_url.strip()
+    if not clerk_jwks_url:
         return None
 
     token = credentials.credentials
-    issuer = f"{supabase_url}/auth/v1"
     try:
-        token_header = jwt.get_unverified_header(token)
-        algorithm = token_header.get("alg")
-        if algorithm == "HS256" and settings.supabase_jwt_secret:
-            payload = jwt.decode(
-                token,
-                settings.supabase_jwt_secret,
-                algorithms=["HS256"],
-                issuer=issuer,
-                audience="authenticated",
-                options={"require": ["exp", "sub", "iss", "aud"]},
-            )
-        elif algorithm in {"ES256", "RS256"}:
-            signing_key = _jwks_client(supabase_url).get_signing_key_from_jwt(token)
-            payload = jwt.decode(
-                token,
-                signing_key.key,
-                algorithms=["ES256", "RS256"],
-                issuer=issuer,
-                audience="authenticated",
-                options={"require": ["exp", "sub", "iss", "aud"]},
-            )
-        else:
-            raise jwt.InvalidTokenError("Unsupported JWT signing algorithm")
+        issuer = _clerk_issuer(clerk_jwks_url)
+        signing_key = _jwks_client(clerk_jwks_url).get_signing_key_from_jwt(token)
+        payload = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["RS256"],
+            issuer=issuer,
+            options={"require": ["exp", "sub", "iss"]},
+        )
     except PyJWKClientError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Supabase signing keys are temporarily unavailable",
+            detail="Clerk signing keys are temporarily unavailable",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Clerk JWKS URL is not configured correctly",
         ) from exc
     except jwt.InvalidTokenError as exc:
         raise HTTPException(
@@ -96,10 +99,10 @@ def get_optional_user(
         ) from exc
 
     user_id = payload.get("sub")
-    if not isinstance(user_id, str) or not user_id:
+    if not isinstance(user_id, str) or not user_id or len(user_id) > 128:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Bearer token does not contain a valid subject",
+            detail="Bearer token does not contain a valid user subject",
             headers={"WWW-Authenticate": "Bearer"},
         )
     email = payload.get("email")

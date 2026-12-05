@@ -2,7 +2,7 @@
 
 Base URL in the default Compose setup: `http://localhost:8000`. The complete runtime contract is also published at `/docs` and `/openapi.json`.
 
-This reference covers **20 runtime routes**. All request bodies are JSON except the bodyless prepare operation and DELETE operations; streaming returns `text/plain` with Server-Sent Events-style `data:` frames. Supabase bearer authentication is optional for public discovery and RAG endpoints, but is required for all `/api/v1/me` routes. Authenticated `prepare`, `deep-dive`, and `ask-agentic` calls consume one daily research credit.
+This reference covers **20 runtime routes**. All request bodies are JSON except the bodyless prepare operation and DELETE operations; streaming returns `text/plain` with Server-Sent Events-style `data:` frames. Clerk bearer authentication is optional for public discovery and RAG endpoints, but is required for all `/api/v1/me` routes. Authenticated `prepare`, `deep-dive`, and `ask-agentic` calls consume one daily research credit.
 
 ## Health and system
 
@@ -213,9 +213,11 @@ Lists stored PostgreSQL papers (the response can include large `raw_text` and pa
 
 **Errors:** `422` invalid pagination parameters; `500` database failure.
 
-## User workspace (Supabase Auth)
+## User workspace (Clerk Auth)
 
-Send `Authorization: Bearer <Supabase access_token>` to all workspace routes. The API verifies ES256/RS256 signatures using `{SUPABASE_URL}/auth/v1/.well-known/jwks.json`; legacy HS256 tokens are accepted only when `SUPABASE_JWT_SECRET` is configured. The first authenticated workspace or credit-charged request provisions a profile with 10 credits and a reset timestamp 24 hours in the future. Expired balances reset to 10 on the next authenticated workspace or charge request.
+Send `Authorization: Bearer <Clerk session_token>` to all workspace routes. The API verifies RS256 signatures using the configured `CLERK_JWKS_URL` and validates the token issuer against the JWKS host. Clerk's `sub` claim (for example, `user_2...`) is the application `user_id`. The first authenticated workspace or credit-charged request provisions a profile with 10 credits and a reset timestamp 24 hours in the future. Expired balances reset to 10 on the next authenticated workspace or charge request. Profiles, saved papers, and saved projects remain stored in self-hosted PostgreSQL.
+
+Existing PostgreSQL rows are retained, but Supabase user IDs are not automatically mapped to Clerk subjects. Relinking prior users' saved data requires a trusted Supabase-to-Clerk identity mapping; matching by email alone is not performed.
 
 ### `GET /api/v1/me`
 
@@ -225,7 +227,7 @@ Requires authentication. Returns the current user's profile and private workspac
 
 ```json
 {
-  "user_id": "supabase-user-sub",
+  "user_id": "user_2example",
   "email": "researcher@example.com",
   "daily_credits_remaining": 10,
   "credits_reset_at": "2026-01-02T12:00:00Z",
@@ -234,7 +236,7 @@ Requires authentication. Returns the current user's profile and private workspac
 }
 ```
 
-**Errors:** `401` missing/invalid token; `503` Supabase signing keys are unavailable.
+**Errors:** `401` missing/invalid token; `503` Clerk signing keys are unavailable or `CLERK_JWKS_URL` is invalid.
 
 ### `GET /api/v1/me/saved-papers`
 
@@ -299,8 +301,7 @@ Settings are defined in `src/config.py`; nested settings use double underscores.
 | `OLLAMA_MODEL` | `qwen2.5-coder:1.5b` | Ollama model. |
 | `OLLAMA_TIMEOUT` | `300` seconds | Ollama HTTP timeout. |
 | `CORS_ORIGINS` | empty | Optional comma-separated browser origins added to the default `http://localhost:3000` and `http://127.0.0.1:3000` origins. |
-| `SUPABASE_URL` | empty | Supabase project URL; empty disables optional token decoding and local unauthenticated use remains available. |
-| `SUPABASE_JWT_SECRET` | empty | Optional legacy HS256 JWT secret; do not set for normal ES256/RS256 JWKS validation. |
+| `CLERK_JWKS_URL` | empty | Clerk `https://<clerk-frontend-api>/.well-known/jwks.json` URL; empty disables optional token decoding and local unauthenticated use remains available. |
 | `ARXIV__TIMEOUT_SECONDS` | `30` seconds | arXiv API request timeout. |
 | `JINA_API_KEY` | placeholder | Jina embedding credential. Hybrid search needs embeddings; relevant flows can fall back to BM25. |
 | `POSTGRES_DATABASE_URL` | local PostgreSQL URL | Application database; Compose sets its `postgres` service URL. |
@@ -334,7 +335,7 @@ Settings are defined in `src/config.py`; nested settings use double underscores.
 
 Rate-limited endpoints return `429` with a JSON `detail` object containing `code: "rate_limit_exceeded"` and a message, plus a `Retry-After` header in seconds. Redis provides shared limits across API workers; when unavailable, a process-local sliding window is used, so limits are then independent per worker.
 
-For frontend OAuth, configure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `frontend/.env.local`; the key can be the current `sb_publishable_...` format. Enable GitHub and Google providers in Supabase and allow the frontend's `/discover` redirect URL.
+For frontend authentication, configure `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the selected Clerk application (`app_3N2zgWQ9VGf39tuwkejlqIyT03S`) in `frontend/.env.local`. Set the backend `CLERK_JWKS_URL` to the same Clerk instance's JWKS endpoint. Authentication does not move application persistence out of PostgreSQL.
 
 ## Metadata-first corpus backfill
 

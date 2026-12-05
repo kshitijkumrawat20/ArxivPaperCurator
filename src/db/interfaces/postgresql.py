@@ -24,6 +24,36 @@ class PostgresSQLDatabase(BaseDatabase):
         self.engine: Optional[Engine] = None # engine is optional because it will be initialized later in the connect method.
         self.session_factory: Optional[sessionmaker] = None # session_factory is optional because it will be initialized later in the connect method.
 
+    def _ensure_user_id_column_width(self) -> None:
+        engine = self.engine
+        if engine is None or engine.dialect.name != "postgresql":
+            return
+
+        tables = ("user_profiles", "saved_papers", "saved_projects")
+        inspector = inspect(engine)
+        tables_to_update = []
+        for table in tables:
+            user_id_column = next(
+                (
+                    column
+                    for column in inspector.get_columns(table)
+                    if column["name"] == "user_id"
+                ),
+                None,
+            )
+            if user_id_column and getattr(user_id_column["type"], "length", None) != 128:
+                tables_to_update.append(table)
+
+        if tables_to_update:
+            with engine.begin() as connection:
+                for table in tables_to_update:
+                    connection.execute(
+                        text(
+                            f'ALTER TABLE "{table}" '
+                            'ALTER COLUMN "user_id" TYPE VARCHAR(128)'
+                        )
+                    )
+
     def startup(self) -> None: 
         """Initialize the database connection and create tables."""
         try: 
@@ -56,6 +86,7 @@ class PostgresSQLDatabase(BaseDatabase):
             import src.models.user_profile  # noqa: F401
 
             Base.metadata.create_all(bind = self.engine) # Create all tables defined in the SQLAlchemy models if they do not already exist in the database.Base is the declarative base class that contains the metadata for all the models.
+            self._ensure_user_id_column_width()
 
             # check if tany tables is created 
             updated_tables = inspector.get_table_names() # Get the list of tables after attempting to create them.

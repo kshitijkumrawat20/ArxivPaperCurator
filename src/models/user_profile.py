@@ -8,7 +8,7 @@ from src.db.interfaces.postgresql import Base
 class UserProfile(Base):
     __tablename__ = "user_profiles"
 
-    user_id = Column(String, primary_key=True)
+    user_id = Column(String(128), primary_key=True)
     email = Column(String, nullable=True)
     daily_credits_remaining = Column(Integer, nullable=False, default=10)
     credits_reset_at = Column(

@@ -1,9 +1,14 @@
-import { getSupabaseClient } from "@/lib/supabase";
-
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000"
 ).replace(/\/+$/, "");
 const API_PREFIX = "/api/v1";
+type ClerkTokenGetter = () => Promise<string | null>;
+
+let clerkTokenGetter: ClerkTokenGetter | null = null;
+
+export function setClerkTokenGetter(getter: ClerkTokenGetter | null): void {
+  clerkTokenGetter = getter;
+}
 
 export interface ServiceStatus {
   status: string;
@@ -435,16 +440,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 async function addAuthorizationHeader(headers: Headers): Promise<void> {
   if (headers.has("Authorization") || typeof window === "undefined") return;
-  const client = getSupabaseClient();
-  if (!client) return;
-  const {
-    data: { session },
-    error,
-  } = await client.auth.getSession();
-  if (error) throw error;
-  if (session?.access_token) {
-    headers.set("Authorization", `Bearer ${session.access_token}`);
-  }
+  const token = await clerkTokenGetter?.();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
 }
 
 function consumesCredit(method: string | undefined, path: string): boolean {

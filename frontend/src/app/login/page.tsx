@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { OAuthButtons } from "@/components/oauth-buttons";
+import { AuthButtons } from "@/components/auth-buttons";
 
 export default function LoginPage() {
   return (
@@ -23,7 +23,7 @@ export default function LoginPage() {
             Save papers and projects, and keep your daily research credits in sync
             across devices.
           </p>
-          <OAuthButtons />
+          <AuthButtons />
           <p className="mt-6 border-t border-zinc-800/70 pt-5 text-center text-[10px] leading-relaxed text-zinc-600">
             You can explore the live research feed without signing in.
           </p>
