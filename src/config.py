@@ -233,7 +233,8 @@ class Settings(BaseConfigSettings):
     service_name: str = "rag_api"
 
     # PostgreSQL database settings
-    postgres_database_url: str = "postgresql://rag_user:rag_passward@localhost:5432/rag_db"
+    # postgres_database_url: str = "postgresql://rag_user:rag_passward@localhost:5432/rag_db"
+    postgres_database_url: str 
     postgres_echo_sql: bool = False 
     postgres_pool_size: int = 20 
     postgres_max_overflow: int = 0
