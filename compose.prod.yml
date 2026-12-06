@@ -1,0 +1,56 @@
+services:
+  api:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:8000:8000"
+    environment:
+      POSTGRES_DATABASE_URL: ${POSTGRES__DATABASE_URL:?Set POSTGRES__DATABASE_URL in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS in .env}
+      CLERK_JWKS_URL: ${CLERK_JWKS_URL:?Set CLERK_JWKS_URL in .env}
+      REDIS__PASSWORD: ${REDIS__PASSWORD:?Set REDIS__PASSWORD in .env}
+
+  postgres:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+  opensearch:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:9200:9200"
+    environment:
+      - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
+
+  redis:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:6379:6379"
+    environment:
+      REDIS_PASSWORD: ${REDIS__PASSWORD:?Set REDIS__PASSWORD in .env}
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --requirepass
+      - ${REDIS__PASSWORD:?Set REDIS__PASSWORD in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  airflow:
+    profiles: ["ingestion"]
+    ports: !override []
+    environment:
+      - AIRFLOW__WEBSERVER__WORKERS=1
+      - AIRFLOW__CORE__PARALLELISM=2
+      - POSTGRES_DATABASE_URL=${POSTGRES__DATABASE_URL:?Set POSTGRES__DATABASE_URL in .env}
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=${POSTGRES__DATABASE_URL:?Set POSTGRES__DATABASE_URL in .env}
