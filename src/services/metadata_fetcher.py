@@ -77,6 +77,10 @@ class MetadataFetcher:
             "papers_fetched": 0,
             "pdfs_downloaded": 0,
             "pdfs_parsed": 0,
+            "papers_parsed": 0,
+            "tex_sources_downloaded": 0,
+            "tex_parsed_count": 0,
+            "pdf_fallback_count": 0,
             "papers_stored": 0,
             "papers_indexed": 0,
             "errors": [],
@@ -104,7 +108,7 @@ class MetadataFetcher:
                 logger.warning("No papers found")
                 return results
 
-            # Step 2: Process PDFs if requested
+            # Step 2: Parse full text from TeX source, with PDF fallback, if requested.
             pdf_results = {}
             if process_pdfs:
                 papers_to_process = papers
@@ -118,10 +122,23 @@ class MetadataFetcher:
                             continue
                         papers_to_process.append(paper)
                 pdf_results = await self._process_pdfs_batch(papers_to_process) if papers_to_process else {
-                    "downloaded": 0, "parsed": 0, "parsed_papers": {}, "errors": []
+                    "downloaded": 0,
+                    "parsed": 0,
+                    "pdf_parsed_count": 0,
+                    "tex_sources_downloaded": 0,
+                    "tex_parsed_count": 0,
+                    "pdf_fallback_count": 0,
+                    "parsed_papers": {},
+                    "errors": [],
                 }
                 results["pdfs_downloaded"] = pdf_results["downloaded"]
-                results["pdfs_parsed"] = pdf_results["parsed"]
+                results["pdfs_parsed"] = pdf_results.get(
+                    "pdf_parsed_count", pdf_results.get("parsed", 0)
+                )
+                results["papers_parsed"] = pdf_results["parsed"]
+                results["tex_sources_downloaded"] = pdf_results.get("tex_sources_downloaded", 0)
+                results["tex_parsed_count"] = pdf_results.get("tex_parsed_count", 0)
+                results["pdf_fallback_count"] = pdf_results.get("pdf_fallback_count", 0)
                 results["errors"].extend(pdf_results["errors"])
 
             # Step 3: Store to database if requested
@@ -147,7 +164,13 @@ class MetadataFetcher:
 
             # Simple logging summary
             logger.info(
-                f"Pipeline completed in {processing_time:.1f}s: {results['papers_fetched']} papers, {results['pdfs_downloaded']} PDFs, {len(results['errors'])} errors"
+                "Pipeline completed in %.1fs: %s papers, %s TeX parses, %s PDF fallbacks, %s PDF downloads, %s errors",
+                processing_time,
+                results["papers_fetched"],
+                results["tex_parsed_count"],
+                results["pdf_fallback_count"],
+                results["pdfs_downloaded"],
+                len(results["errors"]),
             )
 
             if results["errors"]:
@@ -184,14 +207,18 @@ class MetadataFetcher:
         results = {
             "downloaded": 0,
             "parsed": 0,
+            "pdf_parsed_count": 0,
+            "tex_sources_downloaded": 0,
+            "tex_parsed_count": 0,
+            "pdf_fallback_count": 0,
             "parsed_papers": {},
             "errors": [],
             "download_failures": [],
             "parse_failures": [],
         }
 
-        logger.info(f"Starting async pipeline for {len(papers)} PDFs...")
-        logger.info(f"Concurrent downloads: {self.max_concurrent_downloads}")
+        logger.info(f"Starting async TeX-first pipeline for {len(papers)} papers...")
+        logger.info(f"Concurrent source pipelines: {self.max_concurrent_downloads}")
         logger.info(f"Concurrent parsing: {self.max_concurrent_parsing}")
 
         # Create semaphores for controlled concurrency
@@ -225,11 +252,19 @@ class MetadataFetcher:
                     continue
 
                 if download_success:
-                    results["downloaded"] += 1
-
                     if parsed_paper:
                         results["parsed"] += 1
                         results["parsed_papers"][paper.arxiv_id] = parsed_paper
+                        content_metadata = parsed_paper.pdf_content.metadata
+                        source_format = content_metadata.get("source_format")
+                        if source_format == "tex":
+                            results["tex_sources_downloaded"] += 1
+                            results["tex_parsed_count"] += 1
+                        elif source_format == "pdf":
+                            results["downloaded"] += 1
+                            results["pdf_parsed_count"] += 1
+                        if content_metadata.get("pdf_fallback"):
+                            results["pdf_fallback_count"] += 1
                     else:
                         # Download succeeded but parsing failed
                         results["parse_failures"].append(paper.arxiv_id)
@@ -241,7 +276,13 @@ class MetadataFetcher:
                 results["download_failures"].append(paper.arxiv_id)
 
         # Simple processing summary
-        logger.info(f"PDF processing: {results['downloaded']}/{len(papers)} downloaded, {results['parsed']} parsed")
+        logger.info(
+            "Paper source processing: %s TeX parsed, %s PDF downloads, %s PDF fallbacks, %s total parsed",
+            results["tex_parsed_count"],
+            results["downloaded"],
+            results["pdf_fallback_count"],
+            results["parsed"],
+        )
 
         if results["download_failures"]:
             logger.warning(f"Download failures: {len(results['download_failures'])}")
@@ -261,35 +302,26 @@ class MetadataFetcher:
         self, paper: ArxivPaper, download_semaphore: asyncio.Semaphore, parse_semaphore: asyncio.Semaphore
     ) -> tuple:
         """
-        Complete download+parse pipeline for a single paper with true parallelism.
-        Downloads PDF, then immediately starts parsing while other downloads continue.
+        Download and parse one paper, preferring TeX source and falling back to PDF.
 
         Returns:
-            Tuple of (download_success: bool, parsed_paper: Optional[ParsedPaper])
+            Tuple of (source_processing_success: bool, parsed_paper: Optional[ParsedPaper])
         """
         download_success = False
         parsed_paper = None
 
         try:
-            # Step 1: Download PDF with download concurrency control
-            async with download_semaphore:
-                logger.debug(f"Starting download: {paper.arxiv_id}")
-                pdf_path = await self.arxiv_client.download_pdf(paper, False)
-
-                if pdf_path:
-                    download_success = True
-                    logger.debug(f"Download complete: {paper.arxiv_id}")
-                else:
-                    logger.error(f"Download failed: {paper.arxiv_id}")
-                    return (False, None)
-
-            # Step 2: Parse PDF with parse concurrency control (happens AFTER download completes)
-            # This allows other downloads to continue while this PDF is being parsed
-            async with parse_semaphore:
-                logger.debug(f"Starting parse: {paper.arxiv_id}")
-                pdf_content = await self.pdf_parser.parse_pdf(pdf_path)
+            # Step 1: Fetch and parse TeX source, falling back to PDF when needed.
+            async with download_semaphore, parse_semaphore:
+                logger.debug("Starting TeX-first source processing: %s", paper.arxiv_id)
+                pdf_content = await self.pdf_parser.parse_paper(
+                    paper.arxiv_id,
+                    self.arxiv_client,
+                    max_file_size_bytes=self.settings.pdf_parser.max_file_size_mb * 1024 * 1024,
+                )
 
                 if pdf_content:
+                    download_success = True
                     # Create ArxivMetadata from the paper
                     arxiv_metadata = ArxivMetadata(
                         title=paper.title,
@@ -303,10 +335,17 @@ class MetadataFetcher:
 
                     # Combine into ParsedPaper
                     parsed_paper = ParsedPaper(arxiv_metadata=arxiv_metadata, pdf_content=pdf_content)
-                    logger.debug(f"Parse complete: {paper.arxiv_id} - {len(pdf_content.raw_text)} chars extracted")
+                    logger.debug(
+                        "Parse complete: %s from %s - %s chars extracted",
+                        paper.arxiv_id,
+                        pdf_content.metadata.get("source_format", "unknown"),
+                        len(pdf_content.raw_text),
+                    )
                 else:
-                    # PDF parsing failed, but this is not critical - we can continue with metadata only
-                    logger.warning(f"PDF parsing failed for {paper.arxiv_id}, continuing with metadata only")
+                    logger.warning(
+                        "Source parsing failed for %s, continuing with metadata only",
+                        paper.arxiv_id,
+                    )
 
         except Exception as e:
             logger.error(f"Pipeline error for {paper.arxiv_id}: {e}")

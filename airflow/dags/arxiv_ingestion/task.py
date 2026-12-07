@@ -130,6 +130,12 @@ def fetch_daily_papers(**context):
 
         if results.get("papers_fetched", 0) == 0:
             logger.warning(f"No papers found for date {target_date}")
+        logger.info(
+            "Source parsing metrics for %s: TeX parsed=%s, PDF fallback=%s",
+            target_date,
+            results.get("tex_parsed_count", 0),
+            results.get("pdf_fallback_count", 0),
+        )
 
         # Store results for downstream tasks
         context["task_instance"].xcom_push(key="fetch_results", value=results)
@@ -288,6 +294,8 @@ def generate_daily_report(**context):
                 "fetched": fetch_results.get("papers_fetched", 0) if fetch_results else 0,
                 "pdfs_downloaded": fetch_results.get("pdfs_downloaded", 0) if fetch_results else 0,
                 "pdfs_parsed": fetch_results.get("pdfs_parsed", 0) if fetch_results else 0,
+                "tex_parsed_count": fetch_results.get("tex_parsed_count", 0) if fetch_results else 0,
+                "pdf_fallback_count": fetch_results.get("pdf_fallback_count", 0) if fetch_results else 0,
                 "stored": fetch_results.get("papers_stored", 0) if fetch_results else 0,
             },
             "processing": {
@@ -308,6 +316,8 @@ def generate_daily_report(**context):
         logger.info(f"Papers fetched: {report['papers']['fetched']}")
         logger.info(f"PDFs downloaded: {report['papers']['pdfs_downloaded']}")
         logger.info(f"PDFs parsed: {report['papers']['pdfs_parsed']}")
+        logger.info(f"TeX sources parsed: {report['papers']['tex_parsed_count']}")
+        logger.info(f"PDF fallbacks: {report['papers']['pdf_fallback_count']}")
         logger.info(f"Papers stored: {report['papers']['stored']}")
         logger.info(f"Processing time: {report['processing']['processing_time_seconds']:.1f}s")
         logger.info(f"PDF failures (oversized docs skipped): {report['processing']['pdf_failures_skipped']}")

@@ -5,7 +5,7 @@ from typing import Optional
 import pypdfium2 as pdfium
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions 
-from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling.document_converter import DocumentConverter, LatexFormatOption, PdfFormatOption
 from src.exception import PDFParsingException, PDFValidationError
 from src.schema.pdf_parser.models import PaperFigure, PaperTable, PaperSection, ParserType, PdfContent
 
@@ -43,6 +43,9 @@ class DoclingParser:
                 )
             }
         )
+        self._latex_converter = DocumentConverter(
+            format_options={InputFormat.LATEX: LatexFormatOption()}
+        )
         self._warmed_up = False 
         self.max_pages = max_pages 
         self.max_file_size_mb = max_file_size_mb * 1024 * 1024  # Convert MB to bytes
@@ -66,6 +69,10 @@ class DoclingParser:
             if pdf_path.stat().st_size == 0:
                 logger.error(f"PDF file {pdf_path} is empty.")
                 raise PDFValidationError("PDF file is empty.")
+
+            with pdf_path.open("rb") as pdf_file:
+                if pdf_file.read(5) != b"%PDF-":
+                    raise PDFValidationError("File does not have PDF header")
             
             # check file size limit 
             file_size = pdf_path.stat().st_size
@@ -115,51 +122,7 @@ class DoclingParser:
                 max_file_size=self.max_file_size_bytes,
             )
 
-            # extract structured content 
-            doc = result.document 
-
-            # extract sections
-            sections = []
-            current_section = {"title": "Content", "content": "", "level": 1}
-
-            for element in doc.texts:
-                if hasattr(element, "label") and element.label in ["title", "section_header"]:
-                    # Save previous section if it has content
-                    if current_section["content"].strip():
-                        sections.append(
-                            PaperSection(
-                                title=current_section["title"],
-                                content=current_section["content"].strip(),
-                                level=current_section["level"],
-                            )
-                        )
-                    # Start new section
-                    current_section = {"title": element.text.strip(), "content": "", "level": 1}
-                else:
-                    # Add content to current section
-                    if hasattr(element, "text") and element.text:
-                        current_section["content"] += element.text + "\n"
-
-            # Add final section
-            if current_section["content"].strip():
-                sections.append(
-                    PaperSection(
-                        title=current_section["title"],
-                        content=current_section["content"].strip(),
-                        level=current_section["level"],
-                    )
-                )
-
-            # Focus on what arXiv API doesn't provide: structured full text content only
-            return PdfContent(
-                sections=sections,
-                figures=[],  # Removed: basic metadata not useful
-                tables=[],  # Removed: basic metadata not useful
-                raw_text=doc.export_to_text(),
-                references=[],
-                parser_used=ParserType.DOCLING,
-                metadata={"source": "docling", "note": "Content extracted from PDF, metadata comes from arXiv API"},
-            )
+            return self._to_pdf_content(result.document, source_format="pdf")
 
         except PDFValidationError as e:
             # Handle size/page limit validation errors gracefully by returning None
@@ -197,4 +160,71 @@ class DoclingParser:
                 )
             else:
                 raise PDFParsingException(f"Failed to parse PDF with Docling: {e}")
+
+    async def parse_tex(self, tex_path: Path) -> Optional[PdfContent]:
+        """Parse TeX directly through Docling's native LaTeX backend."""
+        try:
+            if not tex_path.is_file():
+                raise PDFValidationError(f"TeX source file not found: {tex_path}")
+            result = self._latex_converter.convert(str(tex_path))
+            parsed = self._to_pdf_content(result.document, source_format="tex")
+            if len(parsed.raw_text.strip()) < 500:
+                raise PDFParsingException(
+                    f"Docling extracted insufficient text from TeX source ({len(parsed.raw_text.strip())} characters)"
+                )
+            return parsed
+        except (PDFValidationError, PDFParsingException):
+            raise
+        except Exception as exc:
+            logger.exception("Failed to parse TeX source with Docling: %s", tex_path)
+            raise PDFParsingException(f"Failed to parse TeX source with Docling: {exc}") from exc
+
+    @staticmethod
+    def _to_pdf_content(doc, *, source_format: str) -> PdfContent:
+        sections = []
+        current_section = {"title": "Content", "content": "", "level": 1}
+        for element in doc.texts:
+            if hasattr(element, "label") and element.label in ["title", "section_header"]:
+                if current_section["content"].strip():
+                    sections.append(
+                        PaperSection(
+                            title=current_section["title"],
+                            content=current_section["content"].strip(),
+                            level=current_section["level"],
+                        )
+                    )
+                current_section = {"title": element.text.strip(), "content": "", "level": 1}
+            elif hasattr(element, "text") and element.text:
+                current_section["content"] += element.text + "\n"
+
+        if current_section["content"].strip():
+            sections.append(
+                PaperSection(
+                    title=current_section["title"],
+                    content=current_section["content"].strip(),
+                    level=current_section["level"],
+                )
+            )
+
+        if source_format == "tex":
+            raw_text = doc.export_to_markdown()
+        else:
+            raw_text = doc.export_to_text()
+        return PdfContent(
+            sections=sections,
+            figures=[],
+            tables=[],
+            raw_text=raw_text,
+            references=[],
+            parser_used=ParserType.DOCLING,
+            metadata={
+                "source": "docling",
+                "note": (
+                    "Content extracted from PDF, metadata comes from arXiv API"
+                    if source_format == "pdf"
+                    else "Content extracted from TeX source, metadata comes from arXiv API"
+                ),
+                "source_format": source_format,
+            },
+        )
  

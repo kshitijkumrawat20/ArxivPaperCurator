@@ -25,6 +25,8 @@ def make_pdf_parser_service() -> PDFParserService:
         max_file_size_mb=settings.pdf_parser.max_file_size_mb,
         do_ocr=settings.pdf_parser.do_ocr,
         do_tables_structure=settings.pdf_parser.do_tables_structure,
+        prefer_tex_source=settings.arxiv.prefer_tex_source,
+        fallback_to_pdf=settings.pdf_parser.fallback_to_pdf,
     )
 
 

@@ -1,4 +1,4 @@
-"""On-demand, single-paper PDF preparation and indexing."""
+"""On-demand, single-paper full-text preparation and indexing."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from src.config import Settings, get_settings
 from src.respositories.paper import PaperRepository
 from src.schema.pdf_parser.models import ArxivMetadata, ParsedPaper
 from src.services.arxiv.client import ArxivClient
+from src.exception import PDFDownloadException
 from src.services.parsed_content import serialize_parsed_content
 
 if TYPE_CHECKING:
@@ -78,21 +79,17 @@ class PaperPreparationService:
 
         if not full_text_available:
             try:
-                pdf_path = await self.arxiv_client.download_paper_pdf(
+                pdf_content = await self.pdf_parser.parse_paper(
                     arxiv_id,
+                    self.arxiv_client,
                     max_file_size_bytes=self.settings.pdf_parser.max_file_size_mb * 1024 * 1024,
                 )
-            except Exception as exc:
+            except PDFDownloadException as exc:
                 raise PaperPreparationDownloadError("PDF download failed") from exc
-            if not pdf_path:
-                raise PaperPreparationDownloadError("PDF download failed")
-
-            try:
-                pdf_content = await self.pdf_parser.parse_pdf(pdf_path)
-                if not pdf_content or not (pdf_content.raw_text or "").strip():
-                    raise ValueError("Parser returned no extracted text")
             except Exception as exc:
-                raise PaperPreparationParsingError("PDF parsing failed") from exc
+                raise PaperPreparationParsingError("Paper source parsing failed") from exc
+            if not pdf_content or not (pdf_content.raw_text or "").strip():
+                raise PaperPreparationParsingError("Paper source parser returned no extracted text")
 
             published_date = paper.published_date
             if isinstance(published_date, (datetime, date)):

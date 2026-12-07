@@ -59,6 +59,10 @@ class ArxivAPIException(Exception):
     """Base exception for arXiv API-related errors."""
 
 
+class ArxivSourceException(ArxivAPIException):
+    """Exception raised when an arXiv source archive is invalid or unsafe."""
+
+
 class ArxivAPITimeoutError(ArxivAPIException):
     """Exception raised when arXiv API request times out."""
 

@@ -1,5 +1,5 @@
 from pathlib import Path
-from unittest.mock import MagicMock, mock_open, patch
+from unittest.mock import AsyncMock, MagicMock, mock_open, patch
 
 import pytest
 from src.exception import PDFParsingException, PDFValidationError
@@ -7,6 +7,7 @@ from src.schema.pdf_parser.models import PaperSection, ParserType, PdfContent
 from src.services.pdf_parser.docling import DoclingParser
 from src.services.pdf_parser.factory import make_pdf_parser_service
 from src.services.pdf_parser.parser import PDFParserService
+from src.services.arxiv.client import SourceDownloadResult
 
 
 class TestDoclingParser:
@@ -153,3 +154,88 @@ class TestPDFParserService:
         service2 = make_pdf_parser_service()
         # Should be the same instance due to @lru_cache
         assert service1 is service2
+
+    @staticmethod
+    def parsed_content(text="Research content. " * 60):
+        return PdfContent(
+            raw_text=text,
+            sections=[],
+            tables=[],
+            figures=[],
+            parser_used=ParserType.DOCLING,
+            metadata={},
+        )
+
+    @pytest.mark.asyncio
+    async def test_parse_paper_uses_tex_without_downloading_pdf(self, tmp_path):
+        service = PDFParserService(max_pages=20, max_file_size_mb=10)
+        source_dir = tmp_path / "source"
+        source_dir.mkdir()
+        tex_path = source_dir / "main.tex"
+        tex_path.write_text("\\documentclass{article}", encoding="utf-8")
+        arxiv_client = MagicMock()
+        arxiv_client.download_source = AsyncMock(
+            return_value=SourceDownloadResult("tex", source_dir, tex_path)
+        )
+        arxiv_client.download_paper_pdf = AsyncMock()
+        content = self.parsed_content()
+        service.parse_tex = AsyncMock(return_value=content)
+
+        result = await service.parse_paper("2501.12345v1", arxiv_client)
+
+        assert result is content
+        assert result.metadata["source_format"] == "tex"
+        assert result.metadata["pdf_fallback"] is False
+        arxiv_client.download_paper_pdf.assert_not_awaited()
+        assert not source_dir.exists()
+
+    @pytest.mark.asyncio
+    async def test_parse_paper_falls_back_when_arxiv_source_is_pdf_only(self, tmp_path):
+        service = PDFParserService(max_pages=20, max_file_size_mb=10)
+        source_dir = tmp_path / "source"
+        source_dir.mkdir()
+        pdf_path = tmp_path / "paper.pdf"
+        content = self.parsed_content()
+        arxiv_client = MagicMock()
+        arxiv_client.download_source = AsyncMock(
+            return_value=SourceDownloadResult("pdf_only", source_dir)
+        )
+        arxiv_client.download_paper_pdf = AsyncMock(return_value=pdf_path)
+        service.parse_pdf = AsyncMock(return_value=content)
+
+        result = await service.parse_paper("2501.12345v1", arxiv_client)
+
+        assert result.metadata["source_format"] == "pdf"
+        assert result.metadata["pdf_fallback"] is True
+        arxiv_client.download_paper_pdf.assert_awaited_once()
+        service.parse_pdf.assert_awaited_once_with(pdf_path)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("parse_failure", ["exception", "short_text"])
+    async def test_parse_paper_falls_back_when_tex_parsing_fails(self, tmp_path, parse_failure):
+        service = PDFParserService(max_pages=20, max_file_size_mb=10)
+        source_dir = tmp_path / "source"
+        source_dir.mkdir()
+        tex_path = source_dir / "main.tex"
+        tex_path.write_text("\\documentclass{article}", encoding="utf-8")
+        arxiv_client = MagicMock()
+        arxiv_client.download_source = AsyncMock(
+            return_value=SourceDownloadResult("tex", source_dir, tex_path)
+        )
+        pdf_path = tmp_path / "paper.pdf"
+        arxiv_client.download_paper_pdf = AsyncMock(return_value=pdf_path)
+        service.parse_tex = AsyncMock(
+            side_effect=RuntimeError("malformed source")
+            if parse_failure == "exception"
+            else None
+        )
+        if parse_failure == "short_text":
+            service.parse_tex.return_value = self.parsed_content("too short")
+        service.parse_pdf = AsyncMock(return_value=self.parsed_content())
+
+        result = await service.parse_paper("2501.12345", arxiv_client)
+
+        assert result.metadata["source_format"] == "pdf"
+        assert result.metadata["pdf_fallback"] is True
+        assert result.metadata["tex_fallback_reason"]
+        arxiv_client.download_paper_pdf.assert_awaited_once()

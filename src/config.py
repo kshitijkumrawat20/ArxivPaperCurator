@@ -44,6 +44,8 @@ class ArxivSettings(BaseConfigSettings):
     
     base_url: str ="https://export.arxiv.org/api/query"
     pdf_cache_dir: str =".data/arxiv_pdfs"
+    prefer_tex_source: bool = True
+    tex_cache_dir: str = "./data/arxiv_sources"
     rate_limit_delay: float = 3.0 
     timeout_seconds: int = 30 
     max_results: int = 5 
@@ -103,6 +105,7 @@ class PDFParserSettings(BaseConfigSettings):
     max_file_size_mb : int =50 
     do_ocr: bool = False 
     do_tables_structure: bool = True 
+    fallback_to_pdf: bool = True
 
 class ChunkingSettings(BaseConfigSettings):
     model_config = SettingsConfigDict(

@@ -63,6 +63,7 @@ def service_setup(*, raw_text=None, index_stats=None, initial_chunks=None):
     arxiv.download_paper_pdf = AsyncMock(return_value=Path("selected-version.pdf"))
     parser = MagicMock()
     parser.parse_pdf = AsyncMock(return_value=parsed_content())
+    parser.parse_paper = AsyncMock(return_value=parsed_content())
     indexer = MagicMock()
     indexer.index_paper = AsyncMock(return_value=index_stats or {"chunks_created": 1, "chunks_indexed": 1, "error": 0})
     opensearch = MagicMock()
@@ -83,17 +84,22 @@ async def test_already_prepared_paper_reuses_existing_text_and_chunks():
     assert result["status"] == "ready" and result["reused_existing_content"] is True
     arxiv.download_paper_pdf.assert_not_awaited()
     parser.parse_pdf.assert_not_awaited()
+    parser.parse_paper.assert_not_awaited()
     indexer.index_paper.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_metadata_only_paper_downloads_exact_version_persists_and_indexes():
+async def test_metadata_only_paper_uses_tex_first_parser_persists_and_indexes():
     service, stored, repository, arxiv, parser, indexer, _ = service_setup()
 
     result = await service.prepare(ARXIV_ID)
 
-    arxiv.download_paper_pdf.assert_awaited_once_with(ARXIV_ID, max_file_size_bytes=50 * 1024 * 1024)
-    parser.parse_pdf.assert_awaited_once_with(Path("selected-version.pdf"))
+    parser.parse_paper.assert_awaited_once_with(
+        ARXIV_ID,
+        arxiv,
+        max_file_size_bytes=50 * 1024 * 1024,
+    )
+    arxiv.download_paper_pdf.assert_not_awaited()
     assert stored.raw_text == "Full extracted paper text."
     assert stored.sections[0]["title"] == "Method"
     assert stored.references == ["Example citation"]
@@ -106,7 +112,7 @@ async def test_metadata_only_paper_downloads_exact_version_persists_and_indexes(
 @pytest.mark.asyncio
 async def test_parse_failure_does_not_persist_or_mark_successful():
     service, stored, repository, _, parser, indexer, _ = service_setup()
-    parser.parse_pdf.side_effect = RuntimeError("bad pdf")
+    parser.parse_paper.side_effect = RuntimeError("bad source")
 
     with pytest.raises(PaperPreparationParsingError):
         await service.prepare(ARXIV_ID)
@@ -131,8 +137,7 @@ async def test_index_failure_keeps_parsed_text_and_retry_skips_download_and_pars
     indexer.index_paper.return_value = {"chunks_created": 1, "chunks_indexed": 1, "error": 0}
     result = await service.prepare(ARXIV_ID)
 
-    arxiv.download_paper_pdf.assert_awaited_once_with(ARXIV_ID, max_file_size_bytes=50 * 1024 * 1024)
-    parser.parse_pdf.assert_awaited_once()
+    parser.parse_paper.assert_awaited_once()
     assert indexer.index_paper.await_count == 2
     assert result["status"] == "ready"
 

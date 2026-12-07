@@ -1,17 +1,77 @@
 import asyncio
+import gzip
+import io
 import logging 
+import os
+import re
+import shutil
+import tarfile
+import tempfile
 import time 
 import xml.etree.ElementTree as ET 
+from dataclasses import dataclass
 from functools import cached_property # what it does is that it caches the result of a property method so that it is only computed once and then stored for future access. This can improve performance if the property is expensive to compute and is accessed multiple times.
-from typing import Dict, List , Optional 
-from pathlib import Path 
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Dict, List, Literal, Optional
 from urllib.parse import urlencode, quote 
 import httpx 
 from src.config import ArxivSettings
-from src.exception import ArxivAPIException, ArxivAPIRateLimitError, ArxivAPITimeoutError, ArxivParseError,PDFDownloadTimeoutError, PDFDownloadException
+from src.exception import ArxivAPIException, ArxivAPIRateLimitError, ArxivAPITimeoutError, ArxivParseError, ArxivSourceException, PDFDownloadTimeoutError, PDFDownloadException
 from src.schema.arxiv.paper import ArxivPaper
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class SourceDownloadResult:
+    source_type: Literal["tex", "pdf_only", "no_root_tex"]
+    source_dir: Path
+    root_tex_file: Path | None = None
+
+
+def _strip_tex_comments(line: str) -> str:
+    """Remove unescaped TeX comments from one line."""
+    return re.split(r"(?<!\\)%", line, maxsplit=1)[0]
+
+
+def find_root_tex_file(extract_dir: Path) -> Path | None:
+    """Find a compilable root TeX file, preferring common names and included sources."""
+    if not extract_dir.is_dir():
+        return None
+
+    candidates: list[tuple[Path, int, int]] = []
+    for tex_path in extract_dir.rglob("*.tex"):
+        try:
+            content = tex_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            logger.warning("Unable to read possible TeX root file %s", tex_path)
+            continue
+
+        uncommented = "\n".join(_strip_tex_comments(line) for line in content.splitlines())
+        if not (
+            re.search(r"\\documentclass(?:\s*\[[^\]]*\])?\s*\{", uncommented)
+            and re.search(r"\\begin\s*\{\s*document\s*\}", uncommented)
+        ):
+            continue
+        include_count = len(re.findall(r"\\(?:input|include)\s*\{", uncommented))
+        candidates.append((tex_path, include_count, len(content)))
+
+    if not candidates:
+        return None
+
+    preferred_names = {"main.tex": 0, "paper.tex": 1, "ms.tex": 2, "article.tex": 3}
+    preferred = [item for item in candidates if item[0].name.lower() in preferred_names]
+    if preferred:
+        return min(
+            preferred,
+            key=lambda item: (
+                preferred_names[item[0].name.lower()],
+                -item[1],
+                -item[2],
+            ),
+        )[0]
+    return max(candidates, key=lambda item: (item[1], item[2]))[0]
+
 
 class ArxivClient:
     """Client for fetching papers from arxiv API."""
@@ -25,6 +85,13 @@ class ArxivClient:
         """PDF cache directory"""
         cache_dir = Path(self._settings.pdf_cache_dir)
         cache_dir.mkdir(parents=True, exist_ok = True)
+        return cache_dir
+
+    @cached_property
+    def tex_cache_dir(self) -> Path:
+        """TeX source cache directory."""
+        cache_dir = Path(self._settings.tex_cache_dir)
+        cache_dir.mkdir(parents=True, exist_ok=True)
         return cache_dir
 
     @property
@@ -61,6 +128,160 @@ class ArxivClient:
     def process_pdfs(self) -> bool:
         """Whether scheduled ingestion should download and parse PDFs by default."""
         return self._settings.process_pdfs
+
+    @property
+    def prefer_tex_source(self) -> bool:
+        return self._settings.prefer_tex_source
+
+    @staticmethod
+    def clean_arxiv_id(arxiv_id: str) -> str:
+        """Validate an arXiv identifier and remove a trailing version suffix."""
+        value = arxiv_id.strip()
+        if not value or value != arxiv_id or not re.fullmatch(r"[A-Za-z0-9._/-]+", value):
+            raise ValueError("Invalid arXiv ID")
+        clean_id = re.sub(r"v\d+$", "", value)
+        parts = clean_id.split("/")
+        if any(part in {"", ".", ".."} for part in parts):
+            raise ValueError("Invalid arXiv ID path")
+        return clean_id
+
+    def _source_cache_path(self, clean_arxiv_id: str) -> Path:
+        return self.tex_cache_dir / clean_arxiv_id.replace("/", "_")
+
+    @staticmethod
+    def _validate_archive_member(member: tarfile.TarInfo, extract_root: Path) -> Path:
+        """Reject unsafe paths and non-regular tar entries before writing any file."""
+        name = member.name
+        posix_name = PurePosixPath(name)
+        windows_name = PureWindowsPath(name)
+        if (
+            not name
+            or "\\" in name
+            or posix_name.is_absolute()
+            or windows_name.is_absolute()
+            or windows_name.drive
+            or any(part in {"", ".", ".."} for part in posix_name.parts)
+            or not (member.isdir() or member.isreg())
+        ):
+            raise ArxivSourceException(f"Unsafe arXiv source archive member: {name!r}")
+
+        destination = (extract_root / Path(*posix_name.parts)).resolve()
+        try:
+            destination.relative_to(extract_root.resolve())
+        except ValueError as exc:
+            raise ArxivSourceException(f"Source archive member escapes extraction directory: {name!r}") from exc
+        return destination
+
+    def _extract_source_content(self, content: bytes, clean_arxiv_id: str) -> SourceDownloadResult:
+        """Identify and safely extract an arXiv source response into its cache directory."""
+        target_dir = self._source_cache_path(clean_arxiv_id)
+        cached_root = find_root_tex_file(target_dir)
+        if cached_root:
+            return SourceDownloadResult("tex", target_dir, cached_root)
+        if (target_dir / ".source_pdf_only").exists():
+            return SourceDownloadResult("pdf_only", target_dir)
+
+        if content.startswith(b"%PDF-"):
+            target_dir.mkdir(parents=True, exist_ok=True)
+            (target_dir / ".source_pdf_only").touch()
+            return SourceDownloadResult("pdf_only", target_dir)
+
+        self.tex_cache_dir.mkdir(parents=True, exist_ok=True)
+        staging_dir = Path(
+            tempfile.mkdtemp(prefix=f"{target_dir.name}.", dir=self.tex_cache_dir)
+        )
+        try:
+            archive = None
+            try:
+                archive = tarfile.open(fileobj=io.BytesIO(content), mode="r:*")
+            except tarfile.ReadError:
+                archive = None
+
+            if archive is not None:
+                try:
+                    members = archive.getmembers()
+                    destinations = [
+                        (member, self._validate_archive_member(member, staging_dir))
+                        for member in members
+                    ]
+                    for member, destination in destinations:
+                        if member.isdir():
+                            destination.mkdir(parents=True, exist_ok=True)
+                            continue
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        extracted = archive.extractfile(member)
+                        if extracted is None:
+                            raise ArxivSourceException(
+                                f"Unable to read source archive member: {member.name!r}"
+                            )
+                        with extracted, destination.open("wb") as output:
+                            shutil.copyfileobj(extracted, output)
+                finally:
+                    archive.close()
+            else:
+                raw_content = content
+                if content.startswith(b"\x1f\x8b"):
+                    try:
+                        raw_content = gzip.decompress(content)
+                    except OSError as exc:
+                        raise ArxivSourceException("Invalid compressed arXiv source") from exc
+                try:
+                    raw_content.decode("utf-8-sig")
+                except UnicodeDecodeError as exc:
+                    raise ArxivSourceException("Unsupported arXiv source response format") from exc
+                (staging_dir / "main.tex").write_bytes(raw_content)
+
+            if target_dir.exists():
+                shutil.rmtree(target_dir)
+            os.replace(staging_dir, target_dir)
+        except Exception:
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
+            raise
+
+        root_tex = find_root_tex_file(target_dir)
+        if root_tex is None:
+            return SourceDownloadResult("no_root_tex", target_dir)
+        return SourceDownloadResult("tex", target_dir, root_tex)
+
+    async def download_source(self, arxiv_id: str) -> SourceDownloadResult:
+        """Download and identify TeX source or PDF-only content from arXiv e-print."""
+        clean_id = self.clean_arxiv_id(arxiv_id)
+        cached_root = find_root_tex_file(self._source_cache_path(clean_id))
+        if cached_root:
+            return SourceDownloadResult("tex", cached_root.parent, cached_root)
+        if (self._source_cache_path(clean_id) / ".source_pdf_only").exists():
+            return SourceDownloadResult("pdf_only", self._source_cache_path(clean_id))
+
+        url = f"https://arxiv.org/e-print/{quote(clean_id, safe='/')}"
+        max_retries = max(1, self._settings.download_max_retries)
+        await asyncio.sleep(self.rate_limit_delay)
+        for attempt in range(max_retries):
+            try:
+                async with httpx.AsyncClient(
+                    timeout=float(self.timeout_seconds),
+                    follow_redirects=True,
+                ) as client:
+                    response = await client.get(url)
+                    self._last_request_time = time.time()
+                    response.raise_for_status()
+                return self._extract_source_content(response.content, clean_id)
+            except (httpx.TimeoutException, httpx.HTTPError) as exc:
+                if attempt + 1 >= max_retries:
+                    raise ArxivSourceException(
+                        f"Failed to download arXiv source for {arxiv_id} after {max_retries} attempts: {exc}"
+                    ) from exc
+                wait_time = self._settings.download_retry_delay * (attempt + 1)
+                logger.warning(
+                    "arXiv source download failed for %s (attempt %s/%s): %s; retrying in %.1fs",
+                    arxiv_id,
+                    attempt + 1,
+                    max_retries,
+                    exc,
+                    wait_time,
+                )
+                await asyncio.sleep(wait_time)
+        raise ArxivSourceException(f"Failed to download arXiv source for {arxiv_id}")
 
     async def fetch_paperts(
         self, 

@@ -1,10 +1,19 @@
+import io
+import tarfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from unittest.mock import AsyncMock, MagicMock, mock_open, patch
 
 import httpx
 import pytest
-from src.exception import ArxivAPIException, ArxivAPITimeoutError, ArxivParseError, PDFDownloadException, PDFDownloadTimeoutError
+from src.exception import (
+    ArxivAPIException,
+    ArxivAPITimeoutError,
+    ArxivParseError,
+    ArxivSourceException,
+    PDFDownloadException,
+    PDFDownloadTimeoutError,
+)
 from src.schema.arxiv.paper import ArxivPaper
 from src.services.arxiv.client import ArxivClient
 from src.services.arxiv.factory import make_arxiv_client
@@ -314,3 +323,71 @@ class TestArxivClient:
         # In tests, we just verify the logic exists
         assert arxiv_client.rate_limit_delay == 0.1  # Our test value
         assert arxiv_client._last_request_time is not None
+
+    def test_find_root_tex_file_ignores_commented_documentclass(self, tmp_path):
+        from src.services.arxiv.client import find_root_tex_file
+
+        (tmp_path / "sections").mkdir()
+        (tmp_path / "sections" / "intro.tex").write_text(
+            "\\section{Introduction}\nPaper body\n", encoding="utf-8"
+        )
+        (tmp_path / "main.tex").write_text(
+            "% \\documentclass{article}\n% \\begin{document}\nNot a root\n",
+            encoding="utf-8",
+        )
+        expected = tmp_path / "paper.tex"
+        expected.write_text(
+            "\\documentclass{article}\n"
+            "\\begin{document}\n"
+            "\\input{sections/intro}\n"
+            + "Research content. " * 80
+            + "\n\\end{document}\n",
+            encoding="utf-8",
+        )
+
+        assert find_root_tex_file(tmp_path) == expected
+
+    def test_source_archive_rejects_path_traversal(self, tmp_path):
+        from src.config import ArxivSettings
+
+        arxiv_client = ArxivClient(
+            ArxivSettings(tex_cache_dir=str(tmp_path / "sources"), rate_limit_delay=0)
+        )
+        payload = io.BytesIO()
+        with tarfile.open(fileobj=payload, mode="w:gz") as archive:
+            member = tarfile.TarInfo("../outside.tex")
+            content = b"\\documentclass{article}\\begin{document}unsafe\\end{document}"
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+
+        with pytest.raises(ArxivSourceException, match="Unsafe arXiv source archive member"):
+            arxiv_client._extract_source_content(payload.getvalue(), "2501.12345")
+
+        assert not (tmp_path / "outside.tex").exists()
+
+    @pytest.mark.asyncio
+    async def test_download_source_recognizes_pdf_only_and_strips_version(self, tmp_path):
+        from src.config import ArxivSettings
+
+        client = ArxivClient(
+            ArxivSettings(
+                tex_cache_dir=str(tmp_path / "sources"),
+                rate_limit_delay=0,
+                download_max_retries=1,
+            )
+        )
+        response = MagicMock()
+        response.content = b"%PDF-1.7 PDF-only submission"
+        response.raise_for_status.return_value = None
+
+        with patch("src.services.arxiv.client.asyncio.sleep", new=AsyncMock()):
+            with patch("src.services.arxiv.client.httpx.AsyncClient") as mock_client:
+                mock_client.return_value.__aenter__.return_value.get = AsyncMock(
+                    return_value=response
+                )
+                result = await client.download_source("2501.12345v2")
+
+        assert result.source_type == "pdf_only"
+        assert result.source_dir.name == "2501.12345"
+        request_url = mock_client.return_value.__aenter__.return_value.get.call_args.args[0]
+        assert request_url == "https://arxiv.org/e-print/2501.12345"
