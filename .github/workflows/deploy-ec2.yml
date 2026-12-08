@@ -58,4 +58,4 @@ jobs:
             git reset --hard origin/main
             docker compose -f compose.yml -f compose.prod.yml up -d --build --force-recreate api
             sudo systemctl reload caddy
-            curl -fsS http://127.0.0.1:8000/api/v1/health
+            curl -fsS --retry 15 --retry-delay 3 --retry-all-errors http://127.0.0.1:8000/api/v1/health
