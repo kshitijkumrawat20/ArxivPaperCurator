@@ -194,6 +194,24 @@ Unavailable evidence is represented by the phrase `Unavailable from the retrieve
 
 **Errors:** `404` paper not found; `409` paper is not prepared/indexed; `422` no usable retrieved evidence; `429` per-IP request limit or authenticated daily credits exhausted; `503` search, generation, or persistence unavailable; `504` generation timed out.
 
+### `GET /api/v1/papers/{arxiv_id}/insights`
+
+Returns cached Paper Intelligence enrichment for the exact paper version. Structured fields include:
+
+- `triage`: problem, core delta, main result, and limitations.
+- `code_repositories`: canonical GitHub/Hugging Face URLs, official-link signal, and optional GitHub stars/language/description.
+- `benchmarks`: reported task, dataset, metric, score, and optional baseline score.
+- `reproducibility_specs`: model parameters, datasets, compute hardware, and hyperparameters.
+- `key_equations`: LaTeX, equation name/explanation, and symbol definitions.
+
+Null or absent JSON fields are returned as empty objects/lists where applicable. Returns `404` when insights have not yet been generated.
+
+### `POST /api/v1/papers/{arxiv_id}/insights/generate`
+
+Generates and caches Paper Intelligence using the stored abstract and parsed paper text. The endpoint returns an existing cached record immediately when present. New arXiv ingestion runs this enrichment automatically; an enrichment failure does not fail paper ingestion.
+
+**Errors:** `404` paper not found; `429` per-IP LLM request limit; `503` generation or persistence unavailable; `504` structured generation timed out.
+
 ### `GET /api/v1/papers/{arxiv_id}`
 
 Returns a single `PaperResponse` or `404` if no record exists.

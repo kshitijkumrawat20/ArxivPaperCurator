@@ -69,11 +69,13 @@ def fetch_daily_papers(**context):
     )
 
     logger.info(
-        "Daily fetch complete: %s papers for %s; TeX parsed=%s, PDF fallback=%s",
+        "Daily fetch complete: %s papers for %s; TeX parsed=%s, PDF fallback=%s, insights generated=%s, insights failed=%s",
         results["papers_fetched"],
         target_date,
         results.get("tex_parsed_count", 0),
         results.get("pdf_fallback_count", 0),
+        results.get("insights_generated", 0),
+        results.get("insights_failed", 0),
     )
 
     results["date"] = target_date

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, FileText } from "lucide-react";
+import { ArrowUpRight, BarChart3, Code2, FileText } from "lucide-react";
 import Link from "next/link";
 import type { PaperPreview } from "@/lib/api";
 import { SavedPaperButton } from "@/components/saved-paper-button";
@@ -86,6 +86,22 @@ export function PaperCard({
             {topic}
           </span>
         ))}
+        {paper.has_code && (
+          <span
+            title="Code repository linked"
+            className="inline-flex items-center gap-1 rounded-md border border-emerald-300/15 bg-emerald-300/[0.045] px-2 py-1 text-[10px] text-emerald-200/75"
+          >
+            <Code2 size={10} /> Code
+          </span>
+        )}
+        {paper.benchmarks_count !== undefined && paper.benchmarks_count > 0 && (
+          <span
+            title={`${paper.benchmarks_count} benchmark results`}
+            className="inline-flex items-center gap-1 rounded-md border border-sky-300/15 bg-sky-300/[0.045] px-2 py-1 text-[10px] text-sky-200/75"
+          >
+            <BarChart3 size={10} /> Benchmarks
+          </span>
+        )}
         {score !== undefined && (
           <span className="ml-auto font-mono text-[10px] text-emerald-300/70">
             {score >= 0.01 && score < 1 ? score.toFixed(4) : score.toFixed(2)}

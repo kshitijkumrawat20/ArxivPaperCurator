@@ -81,6 +81,7 @@ class PostgresSQLDatabase(BaseDatabase):
             import src.models.historical_backfill  # noqa: F401
             import src.models.paper  # noqa: F401
             import src.models.paper_brief  # noqa: F401
+            import src.models.paper_insight  # noqa: F401
             import src.models.saved_paper  # noqa: F401
             import src.models.saved_project  # noqa: F401
             import src.models.user_profile  # noqa: F401

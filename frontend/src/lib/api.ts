@@ -10,6 +10,23 @@ export function setClerkTokenGetter(getter: ClerkTokenGetter | null): void {
   clerkTokenGetter = getter;
 }
 
+export function getPaperInsights(
+  id: string,
+  signal?: AbortSignal,
+): Promise<PaperInsights> {
+  return request<PaperInsights>(
+    `/papers/${encodeURIComponent(id)}/insights`,
+    { signal },
+  );
+}
+
+export function generatePaperInsights(id: string): Promise<PaperInsights> {
+  return request<PaperInsights>(
+    `/papers/${encodeURIComponent(id)}/insights/generate`,
+    { method: "POST" },
+  );
+}
+
 export interface ServiceStatus {
   status: string;
   message?: string | null;
@@ -33,6 +50,8 @@ export interface MetadataPaper {
   pdf_url: string;
   source_url: string;
   score?: number | null;
+  has_code?: boolean;
+  benchmarks_count?: number;
 }
 
 export interface DiscoveryResponse {
@@ -283,6 +302,46 @@ export interface DeepDiveResponse {
   brief: PaperBrief;
 }
 
+export interface PaperInsights {
+  arxiv_id: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  triage: {
+    problem: string;
+    core_delta: string;
+    main_result: string;
+    limitations: string[];
+  };
+  code_repositories: Array<{
+    url: string;
+    owner: string;
+    repo: string;
+    is_official: boolean;
+    stars: number | null;
+    language: string | null;
+    description: string | null;
+  }>;
+  benchmarks: Array<{
+    task: string;
+    dataset: string;
+    metric: string;
+    score: string;
+    baseline_score: string | null;
+  }>;
+  reproducibility_specs: {
+    model_parameters: string | null;
+    datasets: string[];
+    compute_hardware: string | null;
+    hyperparameters: Record<string, string>;
+  };
+  key_equations: Array<{
+    latex: string;
+    name: string;
+    explanation: string;
+    symbols: Array<{ symbol: string; meaning: string }>;
+  }>;
+}
+
 export interface PaperResponse {
   id: string;
   arxiv_id: string;
@@ -357,6 +416,8 @@ export interface PaperPreview {
   fusion_score?: number;
   overall_rank?: number;
   retrieval_rank?: number;
+  has_code?: boolean;
+  benchmarks_count?: number;
   matched_topics?: string[];
   match_signals?: Array<{
     source_field?: string;

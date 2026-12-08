@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date
 
 from fastapi import APIRouter, Depends , HTTPException, Path, Query
@@ -6,6 +7,7 @@ from src.dependencies import (
     ArxivDep, CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep,
     PDFParserDep, SessionDep, SettingsDep,
 )
+from src.services.paper_insights import PaperInsightsExtractor
 from src.dependencies import consume_user_credit
 from src.schema.api.ask import PaperAskRequest, PaperAskResponse
 from src.schema.api.deep_dive import PaperDeepDiveRequest, PaperDeepDiveResponse, PaperPreparationResponse
@@ -13,6 +15,7 @@ from src.schema.api.project_match import ProjectMatchRequest, ProjectMatchRespon
 from src.schema.api.research_radar import ResearchRadarRequest, ResearchRadarResponse
 from src.schema.arxiv.paper import PaperResponse, PaperSearchResponse
 from src.schema.api.search import MetadataDiscoveryResponse
+from src.schema.api.paper_insights import PaperInsightsData, PaperInsightsResponse
 from src.respositories.paper import PaperRepository 
 from src.services.metadata_discovery import MetadataDiscoveryService
 from src.services.paper_scoped_rag import (
@@ -24,6 +27,7 @@ from src.services.paper_scoped_rag import (
 )
 from src.services.langfuse.tracer import RAGTracer
 from src.respositories.paper_brief import PaperBriefRepository
+from src.respositories.paper_insight import PaperInsightRepository
 from src.services.indexing.hybrid_indexer import HybridIndexingService
 from src.services.indexing.text_chunker import TextChunker
 from src.services.paper_preparation import (
@@ -49,6 +53,89 @@ from src.services.research_radar import ResearchRadarService, ResearchRadarUnava
 from src.middleware import rate_limit
 
 router = APIRouter(prefix = "/papers", tags=["Papers"])
+
+
+def _paper_insights_response(arxiv_id: str, record) -> PaperInsightsResponse:
+    content = PaperInsightsData.model_validate(
+        {
+            "triage": record.triage or {},
+            "code_repositories": record.code_repositories or [],
+            "benchmarks": record.benchmarks or [],
+            "reproducibility_specs": record.reproducibility_specs or {},
+            "key_equations": record.key_equations or [],
+        }
+    )
+    return PaperInsightsResponse(
+        arxiv_id=arxiv_id,
+        created_at=record.created_at.isoformat() if record.created_at else None,
+        updated_at=record.updated_at.isoformat() if record.updated_at else None,
+        **content.model_dump(),
+    )
+
+
+@router.get("/{arxiv_id}/insights", response_model=PaperInsightsResponse)
+def get_paper_insights(arxiv_id: str, db: SessionDep) -> PaperInsightsResponse:
+    """Return cached structured insights for a paper."""
+    record = PaperInsightRepository(db).get_by_arxiv_id(arxiv_id)
+    if record is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "paper_insights_not_found", "message": "No insights have been generated for this paper."},
+        )
+    return _paper_insights_response(arxiv_id, record)
+
+
+@router.post(
+    "/{arxiv_id}/insights/generate",
+    response_model=PaperInsightsResponse,
+    dependencies=[Depends(rate_limit("llm"))],
+)
+async def generate_paper_insights(
+    arxiv_id: str,
+    db: SessionDep,
+    ollama: OllamaDep,
+    settings: SettingsDep,
+) -> PaperInsightsResponse:
+    """Generate and cache structured insights for an existing paper."""
+    paper = PaperRepository(db).get_by_arxiv_id(arxiv_id)
+    if paper is None:
+        raise HTTPException(status_code=404, detail=f"Paper {arxiv_id!r} was not found")
+    repository = PaperInsightRepository(db)
+    cached = repository.get_by_arxiv_id(arxiv_id)
+    if cached is not None:
+        return _paper_insights_response(arxiv_id, cached)
+    extractor = PaperInsightsExtractor(
+        ollama,
+        model=settings.selected_llm_model,
+        generation_timeout_seconds=settings.deep_dive.generation_timeout_seconds,
+    )
+    try:
+        insights = await extractor.extract(
+            title=paper.title,
+            abstract=paper.abstract or "",
+            raw_text=paper.raw_text or "",
+            sections=paper.sections or [],
+        )
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail={"code": "insight_generation_timeout", "message": "Paper insight generation timed out."},
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "insight_generation_unavailable", "message": "Paper insights could not be generated."},
+        ) from exc
+    try:
+        record = repository.save(arxiv_id, insights.model_dump(mode="json"))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "insight_persistence_unavailable", "message": "Paper insights could not be saved."},
+        ) from exc
+    return _paper_insights_response(arxiv_id, record)
+
+
 @router.get("/", response_model=PaperSearchResponse)
 def list_paper(
     db: SessionDep, 

@@ -110,6 +110,31 @@ class TestMetadataFetcher:
         assert result["arxiv_ids"] == [paper.arxiv_id for paper in sample_arxiv_papers]
         assert metadata_fetcher.arxiv_client.fetch_paperts.call_args.kwargs["categories"] == ["cs.AI", "cs.LG"]
 
+    @pytest.mark.asyncio
+    async def test_insight_enrichment_failure_does_not_fail_ingestion(
+        self, metadata_fetcher, sample_arxiv_papers
+    ):
+        metadata_fetcher.arxiv_client.fetch_paperts = AsyncMock(return_value=sample_arxiv_papers[:1])
+        metadata_fetcher._store_papers_to_db = MagicMock(return_value=1)
+        metadata_fetcher.insights_extractor = MagicMock()
+        metadata_fetcher.insights_extractor.extract = AsyncMock(side_effect=RuntimeError("LLM unavailable"))
+        insight_repository = MagicMock()
+        insight_repository.get_by_arxiv_id.return_value = None
+
+        with patch(
+            "src.services.metadata_fetcher.PaperInsightRepository",
+            return_value=insight_repository,
+        ):
+            result = await metadata_fetcher.fetch_and_process_papers(
+                process_pdfs=False,
+                store_to_db=True,
+                db_session=MagicMock(),
+            )
+
+        assert result["papers_stored"] == 1
+        assert result["insights_generated"] == 0
+        assert result["insights_failed"] == 1
+
     def test_metadata_only_upsert_does_not_clear_existing_parsed_content(
         self, metadata_fetcher, sample_arxiv_papers
     ):

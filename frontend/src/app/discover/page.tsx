@@ -5,6 +5,7 @@ import {
   ArrowRight,
   CalendarDays,
   ChevronDown,
+  Code2,
   Compass,
   Loader2,
   Radar,
@@ -18,6 +19,7 @@ import { PaperCardSkeleton } from "@/components/skeletons";
 import {
   ApiError,
   discover,
+  getPaperInsights,
   researchRadar,
   type PaperPreview,
   type ResearchRadarResponse,
@@ -45,6 +47,10 @@ export default function DiscoverPage() {
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hasCodeOnly, setHasCodeOnly] = useState(false);
+  const [insightBadges, setInsightBadges] = useState<
+    Record<string, { has_code: boolean; benchmarks_count: number }>
+  >({});
 
   useEffect(() => {
     const urlQuery = new URLSearchParams(window.location.search).get("q");
@@ -57,6 +63,40 @@ export default function DiscoverPage() {
     // Load the newest metadata papers once; requests are submitted again on filter changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (papers.length === 0) {
+      setInsightBadges({});
+      return;
+    }
+
+    const controller = new AbortController();
+    void Promise.all(
+      papers.map(async (paper) => {
+        try {
+          const insights = await getPaperInsights(paper.arxiv_id, controller.signal);
+          return [
+            paper.arxiv_id,
+            {
+              has_code: insights.code_repositories.length > 0,
+              benchmarks_count: insights.benchmarks.length,
+            },
+          ] as const;
+        } catch {
+          return [
+            paper.arxiv_id,
+            { has_code: false, benchmarks_count: 0 },
+          ] as const;
+        }
+      }),
+    ).then((results) => {
+      if (!controller.signal.aborted) {
+        setInsightBadges(Object.fromEntries(results));
+      }
+    });
+
+    return () => controller.abort();
+  }, [papers]);
 
   async function runDiscovery(searchQuery = query) {
     setMode("discover");
@@ -148,6 +188,10 @@ export default function DiscoverPage() {
 
   const title =
     mode === "radar" ? "Signals across your research frontier." : "Find the work behind your next idea.";
+  const visiblePapers =
+    mode === "discover" && hasCodeOnly
+      ? papers.filter((paper) => insightBadges[paper.arxiv_id]?.has_code)
+      : papers;
 
   return (
     <div className="relative">
@@ -398,9 +442,28 @@ export default function DiscoverPage() {
                   : "Recently indexed papers"}
             </h2>
           </div>
-          <div className="flex items-center gap-1.5 font-mono text-[10px] text-zinc-600">
-            <ArrowDownWideNarrow size={12} />
-            {total} papers
+          <div className="flex items-center gap-3">
+            {mode === "discover" && (
+              <button
+                type="button"
+                aria-pressed={hasCodeOnly}
+                onClick={() => setHasCodeOnly((value) => !value)}
+                className={`focus-ring inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] transition ${
+                  hasCodeOnly
+                    ? "border-indigo-300/25 bg-indigo-300/[0.08] text-indigo-100"
+                    : "border-zinc-800 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
+                }`}
+              >
+                <Code2 size={11} /> Has Code
+              </button>
+            )}
+            <div className="flex items-center gap-1.5 font-mono text-[10px] text-zinc-600">
+              <ArrowDownWideNarrow size={12} />
+              {hasCodeOnly && mode === "discover"
+                ? `${visiblePapers.length} of ${total}`
+                : `${total}`}{" "}
+              papers
+            </div>
           </div>
         </div>
 
@@ -415,10 +478,14 @@ export default function DiscoverPage() {
             ))}
             <span className="sr-only">Finding relevant research...</span>
           </div>
-        ) : papers.length > 0 ? (
+        ) : visiblePapers.length > 0 ? (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {papers.map((paper, index) => (
-              <PaperCard key={paper.arxiv_id} paper={paper} index={index} />
+            {visiblePapers.map((paper, index) => (
+              <PaperCard
+                key={paper.arxiv_id}
+                paper={{ ...paper, ...insightBadges[paper.arxiv_id] }}
+                index={index}
+              />
             ))}
           </div>
         ) : (
@@ -427,9 +494,15 @@ export default function DiscoverPage() {
               <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-500">
                 {mode === "radar" ? <Radar size={18} /> : <Search size={18} />}
               </div>
-              <p className="text-sm text-zinc-400">No papers found</p>
+              <p className="text-sm text-zinc-400">
+                {hasCodeOnly && mode === "discover"
+                  ? "No papers with linked code found"
+                  : "No papers found"}
+              </p>
               <p className="mt-1 text-xs text-zinc-600">
-                Try broader keywords or remove a category filter.
+                {hasCodeOnly && mode === "discover"
+                  ? "Try another search or turn off the Has Code filter."
+                  : "Try broader keywords or remove a category filter."}
               </p>
             </div>
           )

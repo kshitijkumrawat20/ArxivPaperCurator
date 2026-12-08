@@ -9,12 +9,15 @@ import {
   CheckCircle2,
   ChevronDown,
   Clipboard,
+  BarChart3,
+  Code2,
   FileText,
   Loader2,
   MessageSquareText,
   PanelTop,
   Search,
   Sparkles,
+  Sigma,
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
@@ -23,6 +26,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { MarkdownContent } from "@/components/markdown-content";
 import { PaperCard } from "@/components/paper-card";
+import {
+  BenchmarksPanel,
+  CodeAndReproCard,
+  MathSymbolsPanel,
+  PaperInsightsSkeleton,
+  PaperTriageBanner,
+} from "@/components/paper-insights";
 import { ErrorBanner, ProgressList } from "@/components/request-status";
 import { SavedPaperButton } from "@/components/saved-paper-button";
 import { DeepDiveSkeleton, PaperReaderSkeleton } from "@/components/skeletons";
@@ -31,16 +41,19 @@ import {
   askAboutPaper,
   getDeepDive,
   getPaper,
+  getPaperInsights,
+  generatePaperInsights,
   preparePaper,
   searchPapers,
   type DeepDiveResponse,
   type PaperAskResponse,
   type PaperPreparationResponse,
+  type PaperInsights,
   type PaperResponse,
   type SearchHit,
 } from "@/lib/api";
 
-type StudioTab = "brief" | "ask" | "related";
+type StudioTab = "brief" | "ask" | "related" | "code" | "benchmarks" | "math";
 type ReaderMode = "reader" | "pdf";
 type PipelineState = "not-prepared" | "preparing" | "ready" | "error";
 
@@ -183,6 +196,11 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const [preparationError, setPreparationError] = useState<string | null>(null);
   const [brief, setBrief] = useState<DeepDiveResponse | null>(null);
   const [briefError, setBriefError] = useState<string | null>(null);
+  const [insights, setInsights] = useState<PaperInsights | null>(null);
+  const [insightsLoading, setInsightsLoading] = useState(true);
+  const [insightsGenerating, setInsightsGenerating] = useState(false);
+  const [insightsNotFound, setInsightsNotFound] = useState(false);
+  const [insightsError, setInsightsError] = useState<string | null>(null);
 
   const [askInput, setAskInput] = useState("");
   const [askTurns, setAskTurns] = useState<AskTurn[]>([]);
@@ -224,11 +242,40 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
     [arxivId],
   );
 
+  const loadInsights = useCallback(
+    async (signal?: AbortSignal) => {
+      setInsightsLoading(true);
+      setInsightsError(null);
+      setInsightsNotFound(false);
+      try {
+        const result = await getPaperInsights(arxivId, signal);
+        setInsights(result);
+      } catch (error) {
+        if (signal?.aborted) return;
+        setInsights(null);
+        if (error instanceof ApiError && error.status === 404) {
+          setInsightsNotFound(true);
+        } else {
+          setInsightsError(getErrorMessage(error));
+        }
+      } finally {
+        if (!signal?.aborted) setInsightsLoading(false);
+      }
+    },
+    [arxivId],
+  );
+
   useEffect(() => {
     const controller = new AbortController();
     void loadPaper(controller.signal);
     return () => controller.abort();
   }, [loadPaper]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadInsights(controller.signal);
+    return () => controller.abort();
+  }, [loadInsights]);
 
   const loadChunks = useCallback(
     async (source: PaperResponse, signal?: AbortSignal) => {
@@ -375,6 +422,20 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
       setBriefError(getErrorMessage(error));
     } finally {
       setPipelinePhase(null);
+    }
+  }
+
+  async function generateInsights() {
+    setInsightsGenerating(true);
+    setInsightsError(null);
+    try {
+      const result = await generatePaperInsights(arxivId);
+      setInsights(result);
+      setInsightsNotFound(false);
+    } catch (error) {
+      setInsightsError(getErrorMessage(error));
+    } finally {
+      setInsightsGenerating(false);
     }
   }
 
@@ -540,6 +601,9 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const tabs: Array<{ id: StudioTab; label: string; icon: typeof Sparkles }> = [
     { id: "brief", label: "Deep Dive", icon: Sparkles },
     { id: "ask", label: "Ask This Paper", icon: MessageSquareText },
+    { id: "code", label: "Code & Repro", icon: Code2 },
+    { id: "benchmarks", label: "Benchmarks", icon: BarChart3 },
+    { id: "math", label: "Math & Symbols", icon: Sigma },
     { id: "related", label: "Related Corpus", icon: Search },
   ];
 
@@ -701,6 +765,22 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     {category}
                   </span>
                 ))}
+              </div>
+
+              <div className="mt-6">
+                {insightsLoading || insightsGenerating ? (
+                  <PaperInsightsSkeleton />
+                ) : insights ? (
+                  <PaperTriageBanner insights={insights} />
+                ) : (
+                  <InsightsFallback
+                    notFound={insightsNotFound}
+                    error={insightsError}
+                    generating={insightsGenerating}
+                    onGenerate={() => void generateInsights()}
+                    onRetry={() => void loadInsights()}
+                  />
+                )}
               </div>
 
               {preparationError && (
@@ -1467,8 +1547,39 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     </button>
                   </div>
                 )}
+
               </div>
             )}
+
+            {paper &&
+              (studioTab === "code" ||
+                studioTab === "benchmarks" ||
+                studioTab === "math") && (
+                <div>
+                  {insightsLoading || insightsGenerating ? (
+                    <PaperInsightsSkeleton />
+                  ) : insights ? (
+                    studioTab === "code" ? (
+                      <CodeAndReproCard
+                        insights={insights}
+                        title={paper.title}
+                      />
+                    ) : studioTab === "benchmarks" ? (
+                      <BenchmarksPanel benchmarks={insights.benchmarks} />
+                    ) : (
+                      <MathSymbolsPanel equations={insights.key_equations} />
+                    )
+                  ) : (
+                    <InsightsFallback
+                      notFound={insightsNotFound}
+                      error={insightsError}
+                      generating={insightsGenerating}
+                      onGenerate={() => void generateInsights()}
+                      onRetry={() => void loadInsights()}
+                    />
+                  )}
+                </div>
+              )}
           </div>
 
           {pipelinePhase === "preparing" && (
@@ -1506,5 +1617,54 @@ function StudioCard({
       </h3>
       <div className="text-[11px] leading-relaxed text-zinc-400">{children}</div>
     </section>
+  );
+}
+
+function InsightsFallback({
+  notFound,
+  error,
+  generating,
+  onGenerate,
+  onRetry,
+}: Readonly<{
+  notFound: boolean;
+  error: string | null;
+  generating: boolean;
+  onGenerate: () => void;
+  onRetry: () => void;
+}>) {
+  return (
+    <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/30 px-4 py-6 text-center">
+      {generating ? (
+        <Loader2 size={16} className="mx-auto animate-spin text-indigo-200/70" />
+      ) : (
+        <Sparkles size={16} className="mx-auto text-zinc-600" />
+      )}
+      <p className="mt-2 text-[11px] font-medium text-zinc-300">
+        {generating
+          ? "Generating paper insights..."
+          : notFound
+            ? "Paper insights are not cached yet."
+            : "Paper insights could not be loaded."}
+      </p>
+      {error && (
+        <p role="alert" className="mx-auto mt-1 max-w-md text-[10px] text-rose-200/75">
+          {error}
+        </p>
+      )}
+      <button
+        type="button"
+        disabled={generating}
+        onClick={notFound || !error ? onGenerate : onRetry}
+        className="focus-ring mt-3 inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800 disabled:cursor-wait disabled:opacity-60"
+      >
+        {generating && <Loader2 size={12} className="animate-spin" />}
+        {generating
+          ? "Generating..."
+          : notFound || !error
+            ? "Generate Paper Insights"
+            : "Retry loading insights"}
+      </button>
+    </div>
   );
 }

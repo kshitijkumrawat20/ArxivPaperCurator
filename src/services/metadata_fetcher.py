@@ -8,11 +8,13 @@ from dateutil import parser as date_parser
 from sqlalchemy.orm import Session
 from src.exception import MetadataFetchingException, PipelineException
 from src.respositories.paper import PaperRepository
+from src.respositories.paper_insight import PaperInsightRepository
 from src.schema.arxiv.paper import ArxivPaper, PaperCreate
 from src.schema.pdf_parser.models import ArxivMetadata, ParsedPaper, PdfContent
 from src.services.arxiv.client import ArxivClient
 from src.services.pdf_parser.parser import PDFParserService
 from src.services.parsed_content import serialize_parsed_content
+from src.services.paper_insights import PaperInsightsExtractor
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,7 @@ class MetadataFetcher:
         max_concurrent_downloads: int = 5,
         max_concurrent_parsing: int = 3,
         settings: Optional[Settings] = None,
+        insights_extractor: PaperInsightsExtractor | None = None,
     ):
         self.arxiv_client = arxiv_client
         self.pdf_parser = pdf_parser
@@ -39,6 +42,7 @@ class MetadataFetcher:
         self.max_concurrent_downloads = max_concurrent_downloads
         self.max_concurrent_parsing = max_concurrent_parsing
         self.settings = settings or get_settings()
+        self.insights_extractor = insights_extractor
 
     async def fetch_and_process_papers(
         self,
@@ -83,6 +87,8 @@ class MetadataFetcher:
             "pdf_fallback_count": 0,
             "papers_stored": 0,
             "papers_indexed": 0,
+            "insights_generated": 0,
+            "insights_failed": 0,
             "errors": [],
             "processing_time": 0,
         }
@@ -146,6 +152,18 @@ class MetadataFetcher:
                 logger.info("Step 3: Storing papers to database...")
                 stored_count = self._store_papers_to_db(papers, pdf_results.get("parsed_papers", {}), db_session)
                 results["papers_stored"] = stored_count
+                if self.insights_extractor is not None:
+                    insight_counts = await self._enrich_papers(
+                        papers,
+                        pdf_results.get("parsed_papers", {}),
+                        db_session,
+                    )
+                    results.update(insight_counts)
+                    logger.info(
+                        "Paper insights enrichment: %s generated, %s failed",
+                        insight_counts["insights_generated"],
+                        insight_counts["insights_failed"],
+                    )
             elif store_to_db:
                 logger.warning("Database storage requested but no session provided")
                 results["errors"].append("Database session not provided for storage")
@@ -186,6 +204,42 @@ class MetadataFetcher:
             logger.error(f"Pipeline error: {e}")
             results["errors"].append(f"Pipeline error: {str(e)}")
             raise PipelineException(f"Pipeline execution failed: {e}") from e
+
+    async def _enrich_papers(
+        self,
+        papers: List[ArxivPaper],
+        parsed_papers: Dict[str, ParsedPaper],
+        db_session: Session,
+    ) -> dict[str, int]:
+        """Enrich newly ingested papers without making enrichment a pipeline dependency."""
+        repository = PaperInsightRepository(db_session)
+        generated = 0
+        failed = 0
+        for paper in papers:
+            try:
+                if repository.get_by_arxiv_id(paper.arxiv_id) is not None:
+                    continue
+                parsed = parsed_papers.get(paper.arxiv_id)
+                pdf_content = parsed.pdf_content if parsed else None
+                insights = await self.insights_extractor.extract(
+                    title=paper.title,
+                    abstract=paper.abstract,
+                    raw_text=pdf_content.raw_text if pdf_content else "",
+                    sections=pdf_content.sections if pdf_content else [],
+                )
+                repository.save(
+                    paper.arxiv_id,
+                    insights.model_dump(mode="json"),
+                )
+                generated += 1
+            except Exception:
+                failed += 1
+                logger.warning(
+                    "Paper insight enrichment failed for %s; paper ingestion remains successful",
+                    paper.arxiv_id,
+                    exc_info=True,
+                )
+        return {"insights_generated": generated, "insights_failed": failed}
 
     async def _process_pdfs_batch(self, papers: List[ArxivPaper]) -> Dict[str, Any]:
         """
@@ -518,6 +572,13 @@ def make_metadata_fetcher(
         settings = get_settings()
 
     arxiv_settings = settings.arxiv
+    from src.services.llm.factory import make_llm_client
+
+    insights_extractor = PaperInsightsExtractor(
+        make_llm_client(),
+        model=settings.selected_llm_model,
+        generation_timeout_seconds=settings.deep_dive.generation_timeout_seconds,
+    )
 
 
     return MetadataFetcher(
@@ -528,4 +589,5 @@ def make_metadata_fetcher(
         max_concurrent_downloads=arxiv_settings.max_concurrent_downloads,
         max_concurrent_parsing=arxiv_settings.max_concurrent_parsing,
         settings=settings,
+        insights_extractor=insights_extractor,
     )

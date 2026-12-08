@@ -13,6 +13,7 @@ Discover arXiv research, prepare selected papers, search indexed content, and ge
 - **Streaming RAG:** streams metadata, answer chunks, and a completion event using `data:` frames.
 - **On-demand PDF preparation:** downloads and parses one selected paper with Docling, persists parsed content, then indexes its chunks.
 - **Paper-scoped Q&A and Deep Dive:** keeps retrieval within one exact arXiv paper/version; Deep Dive returns a structured, evidence-referenced brief.
+- **Paper Intelligence:** automatic and on-demand 30-second triage, code/benchmark discovery, reproducibility details, and equation/symbol explanations cached in PostgreSQL.
 - **Observability and optional integrations:** Langfuse traces, Airflow UI, OpenSearch Dashboards, optional Ollama and Telegram.
 - **Research workspace:** Next.js frontend for discovery, project matching, global RAG, and paper workbench workflows.
 - **Personal workspace:** optional Clerk authentication, PostgreSQL-backed user-scoped saved papers/projects, and 10 daily research credits for authenticated generation workflows.
@@ -202,7 +203,7 @@ The default Compose launch starts only `api`, `postgres`, `opensearch`, and `red
 src/
   config.py, dependencies.py, main.py
   db/interfaces/                 database interfaces and PostgreSQL implementation
-  models/                        SQLAlchemy paper, brief, checkpoint, and user-workspace models
+  models/                        SQLAlchemy paper, brief, insight, checkpoint, and user-workspace models
   respositories/                  database repositories (directory spelling as in source)
   routers/                        health, search, ask/stream, paper, agentic ask, user workspace
   schema/
