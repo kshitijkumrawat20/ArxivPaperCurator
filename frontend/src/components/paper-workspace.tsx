@@ -10,7 +10,6 @@ import {
   Clipboard,
   FileText,
   Loader2,
-  MessageSquareText,
   PanelTop,
   Search,
   Sparkles,
@@ -53,8 +52,7 @@ import {
   type SearchHit,
 } from "@/lib/api";
 
-type StudioTab = "brief" | "ask" | "related";
-type WorkspaceTab = "benchmarks" | "equations" | "chat" | "reader";
+type WorkspaceTab = "benchmarks" | "equations" | "chat" | "reader" | "brief" | "related";
 type ReaderMode = "reader" | "pdf";
 type PipelineState = "not-prepared" | "preparing" | "ready" | "error";
 
@@ -183,7 +181,6 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const [paperLoading, setPaperLoading] = useState(true);
   const [paperError, setPaperError] = useState<string | null>(null);
   const [readerMode, setReaderMode] = useState<ReaderMode>("reader");
-  const [studioTab, setStudioTab] = useState<StudioTab>("brief");
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("reader");
   const [abstractOpen, setAbstractOpen] = useState(false);
   const [triageOpen, setTriageOpen] = useState(true);
@@ -191,7 +188,6 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const [highlightedTarget, setHighlightedTarget] = useState<string | null>(null);
   const [evidenceNotice, setEvidenceNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [deepLinkToResults, setDeepLinkToResults] = useState(false);
 
   const [pipelineState, setPipelineState] =
     useState<PipelineState>("not-prepared");
@@ -423,7 +419,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   }
 
   async function generateBrief() {
-    setStudioTab("brief");
+    chooseView("brief");
     setBriefError(null);
     if (pipelineState !== "ready") {
       setPipelinePhase("preparing");
@@ -559,6 +555,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
       targetId = `reader-section-${sectionIndex}`;
     }
 
+    chooseView("reader");
     setReaderMode("reader");
     setEvidenceNotice(
       target
@@ -618,32 +615,28 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
     },
   ];
 
-  const tabs: Array<{ id: StudioTab; label: string; icon: typeof Sparkles }> = [
-    { id: "brief", label: "Deep Dive", icon: Sparkles },
-    { id: "ask", label: "Ask This Paper", icon: MessageSquareText },
-    { id: "related", label: "Related Corpus", icon: Search },
-  ];
-
-  useEffect(() => {
+  function chooseView(view: WorkspaceTab) {
+    setWorkspaceTab(view);
     const url = new URL(window.location.href);
-    const requestedTab = url.searchParams.get("tab");
-    if (["benchmarks", "equations", "chat", "reader"].includes(requestedTab ?? "")) {
-      setWorkspaceTab(requestedTab as WorkspaceTab);
-    } else if (!insightsLoading) {
-      setWorkspaceTab((insights?.benchmarks.length ?? 0) > 0 ? "benchmarks" : "chat");
-    }
-    setDeepLinkToResults(
-      url.hash === "#results" || url.searchParams.get("tab") === "benchmarks",
-    );
-  }, [arxivId]);
+    url.searchParams.set("tab", view);
+    url.hash = "";
+    window.history.replaceState(window.history.state, "", url);
+  }
 
   useEffect(() => {
-    if (deepLinkToResults && paper && !insightsLoading) {
-      document
-        .getElementById("workspace-tabs")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    function syncView() {
+      const url = new URL(window.location.href);
+      const requested = url.searchParams.get("tab");
+      const valid = ["benchmarks", "equations", "chat", "reader", "brief", "related"].includes(requested ?? "");
+      setWorkspaceTab(valid ? requested as WorkspaceTab : url.hash === "#results" || (insights?.benchmarks.length ?? 0) > 0 ? "benchmarks" : "chat");
+      if ((valid || url.hash === "#results") && !insightsLoading) {
+        requestAnimationFrame(() => document.getElementById("workspace-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      }
     }
-  }, [deepLinkToResults, insightsLoading, paper]);
+    syncView();
+    window.addEventListener("popstate", syncView);
+    return () => window.removeEventListener("popstate", syncView);
+  }, [arxivId, insightsLoading, insights?.benchmarks.length]);
 
   return (
     <div className="min-h-full bg-[var(--canvas)]">
@@ -834,7 +827,11 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
 
           <section className="grid items-start gap-5 lg:grid-cols-12">
             <div className="min-w-0 space-y-5 lg:col-span-8">
-              <div className={triageOpen ? "" : "hidden"}>
+              <div>
+                <button type="button" aria-expanded={triageOpen} aria-controls="paper-triage" onClick={() => setTriageOpen(open => !open)} className="focus-ring mb-3 flex w-full items-center justify-between rounded-md text-left text-xs font-medium text-zinc-300 hover:text-cyan-300">
+                  <span>30-second summary</span><span>{triageOpen ? "Hide −" : "Show +"}</span>
+                </button>
+                <div id="paper-triage" hidden={!triageOpen}>
                 {insightsLoading || insightsGenerating ? (
                   <PaperInsightsSkeleton />
                 ) : insights ? (
@@ -848,6 +845,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     onRetry={() => void loadInsights()}
                   />
                 )}
+                </div>
               </div>
 
               <section className="rounded-lg border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4 sm:p-5">
@@ -951,16 +949,30 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             </aside>
           </section>
 
-          <section id="workspace-tabs" className="sticky top-[62px] z-10 mt-6 border-y border-zinc-800 bg-[var(--shell)] py-2 backdrop-blur">
-            <div role="tablist" aria-label="Paper workspace" className="flex gap-1 overflow-x-auto">
+          <nav id="workspace-tabs" aria-label="Paper views" className="mt-8 flex scroll-mt-20 flex-wrap items-center justify-between gap-3 border-t border-zinc-800 pt-4">
+            <div className="grid w-full grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-zinc-950/60 p-1 sm:flex sm:w-auto">
               {([
-                ["benchmarks", `Results & Benchmarks (${insights?.benchmarks.length ?? 0})`],
-                ["equations", `Equations & Symbols (${insights?.key_equations.length ?? 0})`],
-                ["chat", "Ask AI (RAG Chat)"], ["reader", "Full Paper Reader"],
-              ] as [WorkspaceTab, string][]).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={workspaceTab === id} onClick={() => { setWorkspaceTab(id); const url = new URL(window.location.href); url.searchParams.set("tab", id); window.history.replaceState(null, "", url); }} className={`focus-ring shrink-0 border-b-2 px-3 py-2 text-[11px] font-medium ${workspaceTab === id ? "border-cyan-400 text-cyan-300" : "border-transparent text-zinc-400"}`}>{label}</button>)}
-              <button type="button" onClick={() => setTriageOpen((open) => !open)} className="ml-auto shrink-0 px-2 text-[10px] text-zinc-400">{triageOpen ? "Collapse triage" : "Expand triage"}</button>
+                ["benchmarks", "Results", insights?.benchmarks.length],
+                ["equations", "Equations", insights?.key_equations.length],
+                ["chat", "Ask AI", undefined],
+                ["reader", "Paper reader", undefined],
+              ] as [WorkspaceTab, string, number | undefined][]).map(([id, label, count]) => (
+                <button key={id} type="button" aria-pressed={workspaceTab === id} aria-controls="paper-view-content" onClick={() => chooseView(id)}
+                  className={`focus-ring flex items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition ${workspaceTab === id ? "bg-zinc-800 text-cyan-300" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"}`}>
+                  {label}{count !== undefined && <span className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">{count}</span>}
+                </button>
+              ))}
             </div>
-          </section>
+            <label className="flex items-center gap-2 text-xs text-zinc-400">
+              More
+              <select aria-label="More paper tools" value={workspaceTab === "brief" || workspaceTab === "related" ? workspaceTab : ""} onChange={event => { if (event.target.value) chooseView(event.target.value as WorkspaceTab); }} className="focus-ring rounded-md border border-zinc-800 bg-zinc-900 px-2 py-2 text-xs text-zinc-200">
+                <option value="">Research tools</option>
+                <option value="brief">Deep dive</option>
+                <option value="related">Related papers</option>
+              </select>
+            </label>
+          </nav>
+          <div id="paper-view-content">
 
           {preparationError && (
             <div className="mt-6">
@@ -991,47 +1003,15 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                 <BenchmarksPanel benchmarks={insights?.benchmarks ?? []} />
               )}
             </section>
-            <section
-              id="equations"
-              className="hidden"
-              aria-label="Key equations and symbol decoder"
-            >
-              {insightsLoading || insightsGenerating ? (
-                <div
-                  role="status"
-                  className="flex items-center justify-center gap-2 py-10 text-[11px] text-zinc-400"
-                >
-                  <Loader2 size={14} className="animate-spin text-cyan-300" />
-                  Loading equations…
-                </div>
-              ) : (
-                <MathSymbolsPanel equations={insights?.key_equations ?? []} />
-              )}
-            </section>
           </div>
 
           <section id="workbench" className={`mt-5 ${workspaceTab === "equations" ? "" : "hidden"}`}>
             {insightsLoading || insightsGenerating ? <div className="py-10 text-center text-xs text-zinc-400">Loading equations…</div> : <MathSymbolsPanel equations={insights?.key_equations ?? []} />}
           </section>
-          <section id="workbench-title" className={`mt-5 ${workspaceTab === "chat" || workspaceTab === "reader" ? "" : "hidden"}`}>
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-cyan-300">
-                  Research workbench
-                </p>
-                <h2 className="mt-1 text-lg font-semibold tracking-tight text-zinc-100">
-                  Ask AI &amp; read the paper
-                </h2>
-              </div>
-              <span className="text-[10px] text-zinc-400">
-                Streaming, evidence-grounded answers and full-text tools
-              </span>
-            </div>
-          </section>
-
-          <div className={`grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(360px,0.8fr)] ${workspaceTab === "chat" || workspaceTab === "reader" ? "" : "hidden"}`}>
+          <div className="mt-5 min-w-0">
         <section
           ref={readerRef}
+          hidden={workspaceTab !== "reader"}
           aria-label="Paper reader"
           className="min-w-0 rounded-2xl border border-zinc-800 bg-[var(--surface)] px-4 py-5 sm:px-6 sm:py-6"
         >
@@ -1054,7 +1034,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     Full-text reader
                   </h2>
                   <p className="mt-0.5 text-[10px] text-zinc-400">
-                    Parsed content and indexed retrieval hits
+                    Read the paper and inspect cited sources
                   </p>
                 </div>
                 <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950/80 p-1">
@@ -1128,6 +1108,15 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     )}
                   </div>
 
+                  {sections.length > 0 && (
+                    <label className="mt-4 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+                      Jump to section
+                      <select aria-label="Jump to paper section" defaultValue="" onChange={event => { if (event.target.value) document.getElementById(event.target.value)?.scrollIntoView({ behavior: "smooth", block: "start" }); }} className="focus-ring max-w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200">
+                        <option value="" disabled>Select section</option>
+                        {sections.map((section, index) => <option key={index} value={`reader-section-${index}`}>{section.title}</option>)}
+                      </select>
+                    </label>
+                  )}
                   <div className="mt-5 space-y-4">
                     {sections.length > 0 ? (
                       sections.map((section, index) => {
@@ -1157,10 +1146,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                               </span>
                             </div>
                             <div className="whitespace-pre-wrap text-[12px] leading-[1.9] text-zinc-400">
-                              <HighlightText
-                                text={section.content || "No parsed section text is available."}
-                                query={searchTerm}
-                              />
+                              {searchTerm ? <HighlightText text={section.content || "No parsed section text is available."} query={searchTerm} /> : <MarkdownContent>{section.content || "No parsed section text is available."}</MarkdownContent>}
                             </div>
                           </section>
                         );
@@ -1190,7 +1176,8 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     )}
                   </div>
 
-                  <section className="mt-8 border-t border-zinc-800 pt-5">
+                  <details open={highlightedTarget?.startsWith("chunk-") || undefined} className="mt-6 border-t border-zinc-800 pt-4">
+                    <summary className="focus-ring cursor-pointer text-xs font-medium text-zinc-300">Source excerpts ({chunkHits.length})</summary>
                     <div className="mb-3 flex items-center justify-between gap-3">
                       <div>
                         <h2 className="text-sm font-medium text-zinc-200">
@@ -1268,51 +1255,23 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                         Prepare or re-index it to make full-text retrieval available.
                       </div>
                     )}
-                  </section>
+                  </details>
                 </>
               )}
             </article>
           )}
         </section>
 
-        <aside
-          aria-label="AI research studio"
-          className="flex min-h-[650px] flex-col rounded-2xl border border-zinc-800 bg-[var(--surface)] xl:sticky xl:top-[78px] xl:h-[calc(100vh-90px)] xl:max-h-[900px] xl:self-start"
+        <section
+          hidden={!["chat", "brief", "related"].includes(workspaceTab)}
+          aria-label={workspaceTab === "chat" ? "Ask this paper" : workspaceTab === "brief" ? "Deep dive" : "Related papers"}
+          className="min-w-0 rounded-xl border border-zinc-800 bg-[var(--surface)]"
         >
-          <div className="border-b border-zinc-800 px-5 pt-5 sm:px-6">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.16em] text-cyan-300">
-                  <Sparkles size={12} /> AI research studio
-                </div>
-                <h2 className="mt-1 text-sm font-medium text-zinc-100">
-                  Explore this paper
-                </h2>
-              </div>
-              <span className="rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-1 font-mono text-[9px] text-zinc-400">
-                PAPER-SCOPED
-              </span>
-            </div>
-            <div className="flex gap-1 overflow-x-auto">
-              {tabs.map(({ id, label, icon: Icon }) => (
-                <button
-                  type="button"
-                  key={id}
-                  onClick={() => setStudioTab(id)}
-                  className={`focus-ring flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-[10px] transition ${
-                    studioTab === id
-                      ? "border-indigo-300 text-zinc-100"
-                      : "border-transparent text-zinc-400 hover:text-zinc-300"
-                  }`}
-                >
-                  <Icon size={12} />
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+          <header className="border-b border-zinc-800 px-5 py-4 sm:px-6">
+            <h2 className="text-base font-semibold text-zinc-100">{workspaceTab === "chat" ? "Ask this paper" : workspaceTab === "brief" ? "Deep dive" : "Related papers"}</h2>
+            <p className="mt-1 text-xs text-zinc-400">{workspaceTab === "chat" ? "Explore the findings. Follow citations back to the paper." : workspaceTab === "brief" ? "Contributions, methods, and limitations in one place." : "Explore related work from the indexed collection."}</p>
+          </header>
+          <div className="mx-auto w-full max-w-4xl px-5 py-5 sm:px-6">
             {paperLoading && (
               <div role="status" aria-label="Loading Deep Dive workspace">
                 <DeepDiveSkeleton />
@@ -1327,7 +1286,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                 retryLabel="Reload paper"
               />
             )}
-            {paper && studioTab === "brief" && (
+            {paper && workspaceTab === "brief" && (
               <div className="space-y-4">
                 {!brief && (
                   <div className="rounded-xl border border-cyan-500/30 bg-gradient-to-br from-indigo-400/[0.075] to-emerald-400/[0.025] p-4">
@@ -1534,15 +1493,15 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               </div>
             )}
 
-            {paper && studioTab === "ask" && (
-              <div className="flex h-full min-h-[500px] flex-col">
+            {paper && workspaceTab === "chat" && (
+              <div className="flex flex-col">
                 <div className="mb-4 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-[10px] leading-relaxed text-zinc-400">
                   Answers are grounded only in retrieved chunks from{" "}
                   <span className="font-mono text-zinc-300">{arxivId}</span>.
                 </div>
                 {askTurns.length === 0 && (
-                  <div className="mb-4 space-y-2">
-                    <div className="text-[9px] font-mono uppercase tracking-[0.13em] text-zinc-400">
+                  <div className="mb-5 grid gap-2 sm:grid-cols-3">
+                    <div className="text-[10px] font-mono uppercase tracking-[0.13em] text-zinc-400 sm:col-span-3">
                       Start with a question
                     </div>
                     {[
@@ -1563,7 +1522,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                   </div>
                 )}
 
-                <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto">
+                <div className="space-y-4">
                   {askTurns.map((turn) => (
                     <article key={turn.id} className="space-y-3">
                       <div className="ml-auto max-w-[92%] rounded-xl rounded-tr-sm border border-zinc-700/70 bg-zinc-800/60 px-3 py-2.5 text-[11px] leading-relaxed text-zinc-200">
@@ -1712,7 +1671,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               </div>
             )}
 
-            {paper && studioTab === "related" && (
+            {paper && workspaceTab === "related" && (
               <div>
                 <div className="mb-4 rounded-xl border border-cyan-500/30 bg-cyan-500/15 p-3.5">
                   <div className="mb-1 flex items-center gap-2 text-[11px] font-medium text-zinc-200">
@@ -1798,8 +1757,9 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               <ProgressList steps={preparationSteps} />
             </div>
           )}
-        </aside>
+        </section>
       </div>
+          </div>
         </div>
       )}
     </div>
