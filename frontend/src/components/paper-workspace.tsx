@@ -169,7 +169,7 @@ function HighlightText({
   return (
     <>
       {text.slice(0, index)}
-      <mark className="rounded bg-amber-300/20 px-0.5 text-amber-100">
+      <mark className="rounded bg-amber-500/15 px-0.5 text-amber-100">
         {text.slice(index, index + needle.length)}
       </mark>
       {text.slice(index + needle.length)}
@@ -646,8 +646,8 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   }, [deepLinkToResults, insightsLoading, paper]);
 
   return (
-    <div className="min-h-full bg-[#fafafa]">
-      <div className="relative z-10 flex min-h-[62px] flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#09090b]/95 px-4 py-2.5 sm:px-6">
+    <div className="min-h-full bg-[var(--canvas)]">
+      <div className="relative z-10 flex min-h-[62px] flex-wrap items-center justify-between gap-3 border-b border-zinc-800 bg-[var(--shell)] px-4 py-2.5 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -658,20 +658,20 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               if (window.history.length > 1 && sameOriginReferrer) router.back();
               else router.push("/discover");
             }}
-            className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-xs text-zinc-500 transition hover:bg-zinc-800/70 hover:text-zinc-200"
+            className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-xs text-zinc-400 transition hover:bg-zinc-800/70 hover:text-zinc-200"
           >
             <ArrowLeft size={14} /> <span className="hidden sm:inline">Back</span>
           </button>
           <span className="hidden h-5 w-px bg-zinc-800 sm:block" />
           <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 font-mono text-[11px] text-zinc-300">
-            <span className="text-zinc-600">arXiv:</span>
+            <span className="text-zinc-400">arXiv:</span>
             <span className="truncate">{arxivId}</span>
             <button
               type="button"
               onClick={() => void copyArxivId()}
               aria-label="Copy arXiv ID"
               title={copied ? "Copied" : "Copy arXiv ID"}
-              className="ml-1 rounded p-0.5 text-zinc-600 hover:text-zinc-200"
+              className="ml-1 rounded p-0.5 text-zinc-400 hover:text-zinc-200"
             >
               {copied ? <Check size={12} /> : <Clipboard size={12} />}
             </button>
@@ -680,7 +680,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             href={paper?.pdf_url || pdfUrl}
             target="_blank"
             rel="noreferrer"
-            className="focus-ring inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] text-zinc-500 transition hover:text-zinc-200"
+            className="focus-ring inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] text-zinc-400 transition hover:text-zinc-200"
           >
             <span className="hidden sm:inline">Open PDF</span>
             <span className="sm:hidden">PDF</span>
@@ -690,7 +690,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             href={arxivUrl}
             target="_blank"
             rel="noreferrer"
-            className="focus-ring inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] text-zinc-500 transition hover:text-zinc-200"
+            className="focus-ring inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] text-zinc-400 transition hover:text-zinc-200"
           >
             arXiv <ArrowUpRight size={12} />
           </a>
@@ -718,12 +718,12 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             }
             className={`focus-ring inline-flex items-center rounded-full border px-2.5 py-1.5 text-[10px] transition disabled:cursor-wait disabled:opacity-70 ${
               pipelineState === "ready"
-                ? "border-emerald-400/20 bg-emerald-400/[0.06] text-emerald-200 hover:bg-emerald-400/[0.1]"
+                ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/15"
                 : pipelineState === "error"
-                  ? "border-rose-400/20 bg-rose-400/[0.06] text-rose-200 hover:bg-rose-400/[0.1]"
+                  ? "border-rose-500/30 bg-rose-500/15 text-rose-200 hover:bg-rose-500/15"
                   : pipelineState === "preparing"
-                    ? "border-indigo-300/20 bg-indigo-300/[0.06] text-indigo-100"
-                    : "border-zinc-800 bg-zinc-900/60 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
+                    ? "border-cyan-500/30 bg-cyan-500/15 text-indigo-100"
+                    : "border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:border-zinc-700 hover:text-zinc-300"
             }`}
           >
             <span
@@ -768,7 +768,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
         <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-7 sm:py-8 lg:px-10">
           <nav
             aria-label="Breadcrumb"
-            className="mb-4 flex flex-wrap items-center gap-2 font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-600"
+            className="mb-4 flex flex-wrap items-center gap-2 font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400"
           >
             <Link
               href="/discover"
@@ -776,13 +776,13 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             >
               Papers
             </Link>
-            <span aria-hidden="true" className="text-zinc-800">/</span>
+            <span aria-hidden="true" className="text-zinc-400">/</span>
             <span className="rounded border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5 text-zinc-400">
               {paper.categories[0] ?? "arXiv"}
             </span>
-            <span aria-hidden="true" className="text-zinc-800">/</span>
+            <span aria-hidden="true" className="text-zinc-400">/</span>
             <span>arXiv:{paper.arxiv_id}</span>
-            <span aria-hidden="true" className="text-zinc-800">/</span>
+            <span aria-hidden="true" className="text-zinc-400">/</span>
             <time dateTime={paper.published_date}>
               {shortDate(paper.published_date)}
             </time>
@@ -790,11 +790,11 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
 
           <header className="mb-6">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/15 bg-indigo-400/[0.055] px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-indigo-200/80">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-cyan-300">
                 <BookOpen size={11} /> Research paper
               </span>
               {paper.pdf_processed && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/15 bg-emerald-400/[0.04] px-2 py-1 text-[9px] text-emerald-200/80">
+                <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2 py-1 text-[9px] text-cyan-300">
                   <Check size={10} /> Parsed
                 </span>
               )}
@@ -807,11 +807,11 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                 <details className="group max-w-4xl">
                   <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-2 rounded-sm">
                     <span>{paper.authors.slice(0, 4).join(", ")}</span>
-                    <span className="font-mono text-[10px] text-indigo-200/65">
+                    <span className="font-mono text-[10px] text-cyan-300">
                       +{paper.authors.length - 4} more
                     </span>
                   </summary>
-                  <p className="mt-2 text-zinc-500">
+                  <p className="mt-2 text-zinc-400">
                     {paper.authors.join(", ")}
                   </p>
                 </details>
@@ -820,10 +820,10 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               )}
             </div>
             {(paper.parser_used || paper.pdf_processing_date) && (
-              <div className="mt-2 flex flex-wrap items-center gap-x-2 text-[10px] text-zinc-600">
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 text-[10px] text-zinc-400">
                 {paper.parser_used && <span>Parsed with {paper.parser_used}</span>}
                 {paper.parser_used && paper.pdf_processing_date && (
-                  <span className="text-zinc-800">·</span>
+                  <span className="text-zinc-400">·</span>
                 )}
                 {paper.pdf_processing_date && (
                   <span>Processed {shortDate(paper.pdf_processing_date)}</span>
@@ -850,24 +850,24 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                 )}
               </div>
 
-              <section className="rounded-lg border border-zinc-200 bg-white p-4 sm:p-5">
+              <section className="rounded-lg border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4 sm:p-5">
                 <div className="mb-3 flex items-center justify-between gap-3">
-                  <h2 className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500">
+                  <h2 className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-400">
                     Abstract
                   </h2>
-                  <span className="font-mono text-[9px] text-zinc-700">
+                  <span className="font-mono text-[9px] text-zinc-400">
                     {paper.abstract.length.toLocaleString()} chars
                   </span>
                 </div>
-                <p className={`max-w-prose text-[12px] leading-[1.9] text-zinc-600 sm:text-[13px] ${abstractOpen ? "" : "line-clamp-3"}`}>
+                <p className={`max-w-prose text-[12px] leading-[1.9] text-zinc-400 sm:text-[13px] ${abstractOpen ? "" : "line-clamp-3"}`}>
                   {paper.abstract}
                 </p>
-                <button type="button" onClick={() => setAbstractOpen((open) => !open)} className="focus-ring mt-2 text-[11px] font-medium text-blue-600">{abstractOpen ? "Show less ▴" : "Read full abstract ▾"}</button>
-                <div className="mt-4 flex flex-wrap gap-1.5 border-t border-zinc-800/70 pt-3">
+                <button type="button" onClick={() => setAbstractOpen((open) => !open)} className="focus-ring mt-2 text-[11px] font-medium text-cyan-400 hover:text-cyan-300">{abstractOpen ? "Show less ▴" : "Read full abstract ▾"}</button>
+                <div className="mt-4 flex flex-wrap gap-1.5 border-t border-zinc-800 pt-3">
                   {paper.categories.map((category) => (
                     <span
                       key={category}
-                      className="rounded-md border border-zinc-800 bg-zinc-900/70 px-2 py-1 font-mono text-[9px] text-zinc-500"
+                      className="rounded-md border border-cyan-500/30 bg-cyan-500/15 px-2 py-1 font-mono text-[9px] text-cyan-300"
                     >
                       {category}
                     </span>
@@ -876,17 +876,17 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               </section>
 
               {(insightTasks.length > 0 || insightMethods.length > 0) && (
-                <div className="space-y-2 border-t border-zinc-800/70 pt-3">
+                <div className="space-y-2 border-t border-zinc-800 pt-3">
                   {insightTasks.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-zinc-600">
+                      <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
                         Tasks
                       </span>
                       {insightTasks.map((task) => (
                         <Link
                           key={task}
                           href={`/tasks?task=${encodeURIComponent(task)}`}
-                          className="focus-ring rounded-full border border-indigo-300/15 bg-indigo-300/[0.045] px-2.5 py-1.5 text-[10px] text-indigo-100/75 transition hover:border-indigo-300/30 hover:text-indigo-100"
+                          className="focus-ring rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2.5 py-1.5 text-[10px] text-cyan-400 transition hover:border-cyan-500/30 hover:text-cyan-300"
                         >
                           {task}
                         </Link>
@@ -895,13 +895,13 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                   )}
                   {insightMethods.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-zinc-600">
+                      <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
                         Methods
                       </span>
                       {insightMethods.map((method) => (
                         <span
                           key={method}
-                          className="rounded-full border border-zinc-800 bg-zinc-950/45 px-2.5 py-1.5 font-mono text-[9px] text-zinc-500"
+                          className="rounded-full border border-zinc-800 bg-zinc-950/60 px-2.5 py-1.5 font-mono text-[9px] text-zinc-400"
                         >
                           {method}
                         </span>
@@ -916,33 +916,33 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               {insightsLoading || insightsGenerating ? (
                 <PaperInsightsSkeleton />
               ) : insights ? (
-                <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/25 p-4">
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
                   <CodeAndReproCard insights={insights} title={paper.title} />
                 </div>
               ) : (
-                <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/25 p-4">
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
                   <h2 className="mb-3 text-sm font-semibold text-zinc-100">
                     Code &amp; Models
                   </h2>
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/45 px-3 py-2.5">
-                    <span className="text-[10px] text-zinc-500">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
+                    <span className="text-[10px] text-zinc-300">
                       No official repository linked
                     </span>
                     <a
                       href={`https://github.com/search?q=${encodeURIComponent(`${paper.title} arXiv code`)}&type=repositories`}
                       target="_blank"
                       rel="noreferrer"
-                      className="focus-ring inline-flex items-center gap-1 text-[10px] text-indigo-200/75 transition hover:text-indigo-100"
+                      className="focus-ring inline-flex items-center gap-1 text-[10px] text-cyan-400 transition hover:text-cyan-300"
                     >
                       Search GitHub <ArrowUpRight size={10} />
                     </a>
                   </div>
-                  <p className="mt-3 text-[10px] leading-relaxed text-zinc-600">
+                  <p className="mt-3 text-[10px] leading-relaxed text-zinc-400">
                     Generate paper insights to find linked repositories,
                     artifacts, and implementation details.
                   </p>
                   {insightsError && (
-                    <p role="alert" className="mt-2 text-[10px] text-rose-200/75">
+                    <p role="alert" className="mt-2 text-[10px] text-rose-300">
                       {insightsError}
                     </p>
                   )}
@@ -951,14 +951,14 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             </aside>
           </section>
 
-          <section id="workspace-tabs" className="sticky top-[62px] z-10 mt-6 border-y border-zinc-200 bg-white/95 py-2 backdrop-blur">
+          <section id="workspace-tabs" className="sticky top-[62px] z-10 mt-6 border-y border-zinc-800 bg-[var(--shell)] py-2 backdrop-blur">
             <div role="tablist" aria-label="Paper workspace" className="flex gap-1 overflow-x-auto">
               {([
                 ["benchmarks", `Results & Benchmarks (${insights?.benchmarks.length ?? 0})`],
                 ["equations", `Equations & Symbols (${insights?.key_equations.length ?? 0})`],
                 ["chat", "Ask AI (RAG Chat)"], ["reader", "Full Paper Reader"],
-              ] as [WorkspaceTab, string][]).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={workspaceTab === id} onClick={() => { setWorkspaceTab(id); const url = new URL(window.location.href); url.searchParams.set("tab", id); window.history.replaceState(null, "", url); }} className={`focus-ring shrink-0 border-b-2 px-3 py-2 text-[11px] font-medium ${workspaceTab === id ? "border-cyan-600 text-cyan-700" : "border-transparent text-zinc-500"}`}>{label}</button>)}
-              <button type="button" onClick={() => setTriageOpen((open) => !open)} className="ml-auto shrink-0 px-2 text-[10px] text-zinc-500">{triageOpen ? "Collapse triage" : "Expand triage"}</button>
+              ] as [WorkspaceTab, string][]).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={workspaceTab === id} onClick={() => { setWorkspaceTab(id); const url = new URL(window.location.href); url.searchParams.set("tab", id); window.history.replaceState(null, "", url); }} className={`focus-ring shrink-0 border-b-2 px-3 py-2 text-[11px] font-medium ${workspaceTab === id ? "border-cyan-400 text-cyan-300" : "border-transparent text-zinc-400"}`}>{label}</button>)}
+              <button type="button" onClick={() => setTriageOpen((open) => !open)} className="ml-auto shrink-0 px-2 text-[10px] text-zinc-400">{triageOpen ? "Collapse triage" : "Expand triage"}</button>
             </div>
           </section>
 
@@ -976,15 +976,15 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
           <div className={`mt-5 ${workspaceTab === "benchmarks" ? "" : "hidden"}`}>
             <section
               id="results"
-              className="scroll-mt-24 rounded-xl border border-zinc-800/80 bg-zinc-950/25 p-4 sm:p-5"
+              className="scroll-mt-24 rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4 sm:p-5"
               aria-label="Results and benchmarks"
             >
               {insightsLoading || insightsGenerating ? (
                 <div
                   role="status"
-                  className="flex items-center justify-center gap-2 py-10 text-[11px] text-zinc-500"
+                  className="flex items-center justify-center gap-2 py-10 text-[11px] text-zinc-400"
                 >
-                  <Loader2 size={14} className="animate-spin text-indigo-200/70" />
+                  <Loader2 size={14} className="animate-spin text-cyan-300" />
                   Loading benchmark results…
                 </div>
               ) : (
@@ -999,9 +999,9 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               {insightsLoading || insightsGenerating ? (
                 <div
                   role="status"
-                  className="flex items-center justify-center gap-2 py-10 text-[11px] text-zinc-500"
+                  className="flex items-center justify-center gap-2 py-10 text-[11px] text-zinc-400"
                 >
-                  <Loader2 size={14} className="animate-spin text-indigo-200/70" />
+                  <Loader2 size={14} className="animate-spin text-cyan-300" />
                   Loading equations…
                 </div>
               ) : (
@@ -1011,19 +1011,19 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
           </div>
 
           <section id="workbench" className={`mt-5 ${workspaceTab === "equations" ? "" : "hidden"}`}>
-            {insightsLoading || insightsGenerating ? <div className="py-10 text-center text-xs text-zinc-500">Loading equations…</div> : <MathSymbolsPanel equations={insights?.key_equations ?? []} />}
+            {insightsLoading || insightsGenerating ? <div className="py-10 text-center text-xs text-zinc-400">Loading equations…</div> : <MathSymbolsPanel equations={insights?.key_equations ?? []} />}
           </section>
           <section id="workbench-title" className={`mt-5 ${workspaceTab === "chat" || workspaceTab === "reader" ? "" : "hidden"}`}>
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
               <div>
-                <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-indigo-200/60">
+                <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-cyan-300">
                   Research workbench
                 </p>
                 <h2 className="mt-1 text-lg font-semibold tracking-tight text-zinc-100">
                   Ask AI &amp; read the paper
                 </h2>
               </div>
-              <span className="text-[10px] text-zinc-600">
+              <span className="text-[10px] text-zinc-400">
                 Streaming, evidence-grounded answers and full-text tools
               </span>
             </div>
@@ -1033,7 +1033,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
         <section
           ref={readerRef}
           aria-label="Paper reader"
-          className="min-w-0 rounded-2xl border border-zinc-800/80 bg-[#0c0c0f] px-4 py-5 sm:px-6 sm:py-6"
+          className="min-w-0 rounded-2xl border border-zinc-800 bg-[var(--surface)] px-4 py-5 sm:px-6 sm:py-6"
         >
           {paper && (
             <article className="mx-auto w-full max-w-[860px]">
@@ -1048,12 +1048,12 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                 </div>
               )}
 
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
                 <div>
                   <h2 className="text-sm font-medium text-zinc-200">
                     Full-text reader
                   </h2>
-                  <p className="mt-0.5 text-[10px] text-zinc-600">
+                  <p className="mt-0.5 text-[10px] text-zinc-400">
                     Parsed content and indexed retrieval hits
                   </p>
                 </div>
@@ -1064,7 +1064,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     className={`focus-ring inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[10px] transition ${
                       readerMode === "reader"
                         ? "bg-zinc-800 text-zinc-100"
-                        : "text-zinc-500 hover:text-zinc-300"
+                        : "text-zinc-400 hover:text-zinc-300"
                     }`}
                   >
                     <FileText size={11} /> Structured reader
@@ -1075,7 +1075,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     className={`focus-ring inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[10px] transition ${
                       readerMode === "pdf"
                         ? "bg-zinc-800 text-zinc-100"
-                        : "text-zinc-500 hover:text-zinc-300"
+                        : "text-zinc-400 hover:text-zinc-300"
                     }`}
                   >
                     <PanelTop size={11} /> PDF preview
@@ -1084,14 +1084,14 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               </div>
 
               {evidenceNotice && (
-                <div className="mt-4 flex items-center gap-2 rounded-lg border border-amber-300/15 bg-amber-300/[0.05] px-3 py-2.5 text-[10px] text-amber-100/75">
+                <div className="mt-4 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/15 px-3 py-2.5 text-[10px] text-amber-300">
                   <Sparkles size={12} className="shrink-0" />
                   <span className="flex-1">{evidenceNotice}</span>
                   <button
                     type="button"
                     onClick={dismissEvidenceNotice}
                     aria-label="Dismiss evidence notice"
-                    className="text-amber-100/50 hover:text-amber-100"
+                    className="text-amber-300 hover:text-amber-100"
                   >
                     ×
                   </button>
@@ -1108,20 +1108,20 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                 </div>
               ) : (
                 <>
-                  <div className="mt-4 flex items-center gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/50 px-3 py-2">
-                    <Search size={13} className="shrink-0 text-zinc-600" />
+                  <div className="mt-4 flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2">
+                    <Search size={13} className="shrink-0 text-zinc-400" />
                     <input
                       value={searchTerm}
                       onChange={(event) => setSearchTerm(event.target.value)}
                       placeholder="Highlight a keyword or phrase in this paper..."
                       aria-label="Highlight text in paper"
-                      className="min-w-0 flex-1 bg-transparent text-[11px] text-zinc-300 outline-none placeholder:text-zinc-700"
+                      className="min-w-0 flex-1 bg-transparent text-[11px] text-zinc-300 outline-none placeholder:text-zinc-400"
                     />
                     {searchTerm && (
                       <button
                         type="button"
                         onClick={() => setSearchTerm("")}
-                        className="text-[10px] text-zinc-600 hover:text-zinc-300"
+                        className="text-[10px] text-zinc-400 hover:text-zinc-300"
                       >
                         Clear
                       </button>
@@ -1139,8 +1139,8 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                             key={`${index}-${section.title}`}
                             className={`scroll-mt-24 rounded-xl border p-4 transition-colors ${
                               active
-                                ? "border-amber-300/40 bg-amber-300/[0.055]"
-                                : "border-zinc-800/70 bg-zinc-900/25"
+                                ? "border-amber-500/30 bg-amber-500/15"
+                                : "border-zinc-800 bg-zinc-900/80"
                             }`}
                           >
                             <div className="mb-3 flex items-center justify-between gap-3">
@@ -1152,7 +1152,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                               >
                                 {section.title}
                               </h3>
-                              <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-zinc-700">
+                              <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
                                 Section {String(index + 1).padStart(2, "0")}
                               </span>
                             </div>
@@ -1168,7 +1168,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     ) : paper.raw_text ? (
                       <section
                         id="reader-section-0"
-                        className="rounded-xl border border-zinc-800/70 bg-zinc-900/25 p-4"
+                        className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-4"
                       >
                         <h3 className="mb-3 text-sm font-semibold text-zinc-200">
                           Extracted full text
@@ -1179,33 +1179,33 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                       </section>
                     ) : (
                       <div className="rounded-xl border border-dashed border-zinc-800 p-6 text-center">
-                        <FileText size={18} className="mx-auto text-zinc-700" />
-                        <p className="mt-2 text-xs text-zinc-500">
+                        <FileText size={18} className="mx-auto text-zinc-400" />
+                        <p className="mt-2 text-xs text-zinc-400">
                           Parsed sections are not available yet.
                         </p>
-                        <p className="mt-1 text-[10px] text-zinc-700">
+                        <p className="mt-1 text-[10px] text-zinc-400">
                           Prepare the PDF to extract its full text with Docling.
                         </p>
                       </div>
                     )}
                   </div>
 
-                  <section className="mt-8 border-t border-zinc-800/80 pt-5">
+                  <section className="mt-8 border-t border-zinc-800 pt-5">
                     <div className="mb-3 flex items-center justify-between gap-3">
                       <div>
                         <h2 className="text-sm font-medium text-zinc-200">
                           Indexed chunks
                         </h2>
-                        <p className="mt-1 text-[10px] text-zinc-600">
+                        <p className="mt-1 text-[10px] text-zinc-400">
                           Search hits for this paper, filtered by its arXiv ID
                         </p>
                       </div>
-                      <span className="rounded-full border border-zinc-800 px-2 py-1 font-mono text-[9px] text-zinc-600">
+                      <span className="rounded-full border border-zinc-800 px-2 py-1 font-mono text-[9px] text-zinc-400">
                         {chunkHits.length} hits
                       </span>
                     </div>
                     {chunksLoading ? (
-                      <div className="rounded-xl border border-zinc-800/70 bg-zinc-950/40 p-4">
+                      <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
                         <ProgressList
                           steps={[
                             {
@@ -1239,20 +1239,20 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                               key={hit.chunk_id ?? `${index}-${hit.section_name}`}
                               className={`scroll-mt-24 rounded-lg border p-3 transition-colors ${
                                 active
-                                  ? "border-amber-300/40 bg-amber-300/[0.055]"
-                                  : "border-zinc-800/70 bg-zinc-950/40"
+                                  ? "border-amber-500/30 bg-amber-500/15"
+                                  : "border-zinc-800 bg-zinc-950/60"
                               }`}
                             >
                               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-mono text-[9px] uppercase tracking-wider text-indigo-200/70">
+                                <span className="font-mono text-[9px] uppercase tracking-wider text-cyan-300">
                                   Retrieved hit {String(index + 1).padStart(2, "0")}
                                 </span>
-                                <span className="font-mono text-[9px] text-zinc-700">
+                                <span className="font-mono text-[9px] text-zinc-400">
                                   {hit.section_name ?? "Section unavailable"}
                                   {hit.chunk_id ? ` · ${hit.chunk_id}` : ""}
                                 </span>
                               </div>
-                              <p className="whitespace-pre-wrap text-[11px] leading-[1.8] text-zinc-500">
+                              <p className="whitespace-pre-wrap text-[11px] leading-[1.8] text-zinc-400">
                                 <HighlightText
                                   text={hit.chunk_text ?? "Chunk text was not returned by search."}
                                   query={searchTerm}
@@ -1263,7 +1263,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                         })}
                       </div>
                     ) : (
-                      <div className="rounded-lg border border-dashed border-zinc-800 px-4 py-5 text-center text-[11px] text-zinc-600">
+                      <div className="rounded-lg border border-dashed border-zinc-800 px-4 py-5 text-center text-[11px] text-zinc-400">
                         No matching indexed chunk hits were returned for this paper.
                         Prepare or re-index it to make full-text retrieval available.
                       </div>
@@ -1277,19 +1277,19 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
 
         <aside
           aria-label="AI research studio"
-          className="flex min-h-[650px] flex-col rounded-2xl border border-zinc-800/80 bg-[#0c0c0f] xl:sticky xl:top-[78px] xl:h-[calc(100vh-90px)] xl:max-h-[900px] xl:self-start"
+          className="flex min-h-[650px] flex-col rounded-2xl border border-zinc-800 bg-[var(--surface)] xl:sticky xl:top-[78px] xl:h-[calc(100vh-90px)] xl:max-h-[900px] xl:self-start"
         >
-          <div className="border-b border-zinc-800/80 px-5 pt-5 sm:px-6">
+          <div className="border-b border-zinc-800 px-5 pt-5 sm:px-6">
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <div className="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.16em] text-indigo-200/65">
+                <div className="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.16em] text-cyan-300">
                   <Sparkles size={12} /> AI research studio
                 </div>
                 <h2 className="mt-1 text-sm font-medium text-zinc-100">
                   Explore this paper
                 </h2>
               </div>
-              <span className="rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-1 font-mono text-[9px] text-zinc-600">
+              <span className="rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-1 font-mono text-[9px] text-zinc-400">
                 PAPER-SCOPED
               </span>
             </div>
@@ -1302,7 +1302,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                   className={`focus-ring flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-[10px] transition ${
                     studioTab === id
                       ? "border-indigo-300 text-zinc-100"
-                      : "border-transparent text-zinc-600 hover:text-zinc-300"
+                      : "border-transparent text-zinc-400 hover:text-zinc-300"
                   }`}
                 >
                   <Icon size={12} />
@@ -1330,12 +1330,12 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             {paper && studioTab === "brief" && (
               <div className="space-y-4">
                 {!brief && (
-                  <div className="rounded-xl border border-indigo-300/15 bg-gradient-to-br from-indigo-400/[0.075] to-emerald-400/[0.025] p-4">
+                  <div className="rounded-xl border border-cyan-500/30 bg-gradient-to-br from-indigo-400/[0.075] to-emerald-400/[0.025] p-4">
                     <div className="mb-2 flex items-center gap-2 text-xs font-medium text-zinc-100">
                       <Sparkles size={14} className="text-indigo-200" />
                       Evidence-grounded Deep Dive
                     </div>
-                    <p className="mb-4 text-[11px] leading-relaxed text-zinc-500">
+                    <p className="mb-4 text-[11px] leading-relaxed text-zinc-400">
                       Synthesize the paper&apos;s contributions, methods,
                       limitations, and evidence gaps. Preparation and indexing
                       run automatically when needed.
@@ -1363,7 +1363,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                 )}
 
                 {(pipelinePhase || preparationError || briefError) && (
-                  <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-4">
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
                     <div className="mb-3 flex items-center justify-between gap-3">
                       <h3 className="text-[11px] font-medium text-zinc-300">
                         {pipelinePhase === "synthesizing"
@@ -1372,7 +1372,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                             ? "Preparing the paper"
                             : "Research workflow"}
                       </h3>
-                      <span className="font-mono text-[9px] text-zinc-600">
+                      <span className="font-mono text-[9px] text-zinc-400">
                         {brief?.cached ? "CACHED" : "LIVE"}
                       </span>
                     </div>
@@ -1399,18 +1399,18 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
 
                 {brief && (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between rounded-lg border border-emerald-400/15 bg-emerald-400/[0.045] px-3 py-2.5">
-                      <div className="flex items-center gap-2 text-[10px] text-emerald-100/80">
+                    <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-3 py-2.5">
+                      <div className="flex items-center gap-2 text-[10px] text-emerald-300">
                         <CheckCircle2 size={13} />
                         {brief.cached ? "Compatible cached brief" : "Brief generated"}
                       </div>
-                      <span className="font-mono text-[9px] text-zinc-600">
+                      <span className="font-mono text-[9px] text-zinc-400">
                         {brief.chunks_used} evidence chunks
                       </span>
                     </div>
 
-                    <section className="rounded-xl border border-indigo-300/15 bg-gradient-to-br from-indigo-300/[0.075] to-transparent p-4">
-                      <div className="mb-2 font-mono text-[9px] uppercase tracking-[0.14em] text-indigo-200/70">
+                    <section className="rounded-xl border border-cyan-500/30 bg-gradient-to-br from-indigo-300/[0.075] to-transparent p-4">
+                      <div className="mb-2 font-mono text-[9px] uppercase tracking-[0.14em] text-cyan-300">
                         Executive Summary
                       </div>
                       <MarkdownContent className="text-[12px] leading-relaxed">
@@ -1425,7 +1425,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                             key={`${index}-${item}`}
                             className="flex gap-2.5 text-[11px] leading-relaxed text-zinc-300"
                           >
-                            <span className="mt-0.5 font-mono text-[9px] text-emerald-300/60">
+                            <span className="mt-0.5 font-mono text-[9px] text-emerald-300">
                               {String(index + 1).padStart(2, "0")}
                             </span>
                             <MarkdownContent>{item}</MarkdownContent>
@@ -1447,20 +1447,20 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     <StudioCard title="Limitations" accent="amber">
                       <div className="space-y-3">
                         <div>
-                          <div className="mb-1.5 text-[9px] uppercase tracking-wider text-zinc-600">
+                          <div className="mb-1.5 text-[9px] uppercase tracking-wider text-zinc-400">
                             Author-stated
                           </div>
-                          <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400 marker:text-amber-200/60">
+                          <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400 marker:text-amber-300">
                             {brief.brief.author_stated_limitations.map((item, index) => (
                               <li key={`${index}-${item}`}>{item}</li>
                             ))}
                           </ul>
                         </div>
                         <div>
-                          <div className="mb-1.5 text-[9px] uppercase tracking-wider text-zinc-600">
+                          <div className="mb-1.5 text-[9px] uppercase tracking-wider text-zinc-400">
                             System-inferred caveats
                           </div>
-                          <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400 marker:text-amber-200/60">
+                          <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400 marker:text-amber-300">
                             {brief.brief.system_inferred_caveats.map((item, index) => (
                               <li key={`${index}-${item}`}>{item}</li>
                             ))}
@@ -1469,11 +1469,11 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                       </div>
                     </StudioCard>
 
-                    <div className="rounded-xl border border-amber-300/20 bg-gradient-to-br from-amber-300/[0.075] to-emerald-300/[0.025] p-4">
-                      <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-amber-100/85">
+                    <div className="rounded-xl border border-amber-500/30 bg-gradient-to-br from-amber-300/[0.075] to-emerald-300/[0.025] p-4">
+                      <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-amber-300">
                         <AlertCircle size={13} /> Information Gaps
                       </div>
-                      <ul className="list-disc space-y-1.5 pl-4 text-[11px] leading-relaxed text-zinc-300 marker:text-amber-200/60">
+                      <ul className="list-disc space-y-1.5 pl-4 text-[11px] leading-relaxed text-zinc-300 marker:text-amber-300">
                         {brief.brief.information_gaps.map((item, index) => (
                           <li key={`${index}-${item}`}>{item}</li>
                         ))}
@@ -1486,10 +1486,10 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                           (item, index) => (
                             <div
                               key={`${index}-${item.takeaway}`}
-                              className="rounded-lg border border-zinc-800/70 bg-zinc-950/50 p-3"
+                              className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3"
                             >
                               <MarkdownContent>{item.takeaway}</MarkdownContent>
-                              <span className="mt-2 inline-block font-mono text-[8px] uppercase tracking-wider text-zinc-600">
+                              <span className="mt-2 inline-block font-mono text-[8px] uppercase tracking-wider text-zinc-400">
                                 {item.basis.replaceAll("_", " ")}
                               </span>
                             </div>
@@ -1499,7 +1499,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     </StudioCard>
 
                     <StudioCard title="Evidence Snippets" accent="indigo">
-                      <p className="mb-3 text-[10px] leading-relaxed text-zinc-600">
+                      <p className="mb-3 text-[10px] leading-relaxed text-zinc-400">
                         Select an excerpt to locate its chunk or parsed section in the reader.
                       </p>
                       <div className="space-y-2">
@@ -1514,10 +1514,10 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                                 excerpt: reference.excerpt,
                               })
                             }
-                            className="focus-ring w-full rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3 text-left transition hover:border-indigo-300/30 hover:bg-indigo-300/[0.035]"
+                            className="focus-ring w-full rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-left transition hover:border-cyan-500/30 hover:bg-cyan-500/15"
                           >
-                            <span className="mb-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[9px] text-indigo-200/60">
-                              <span className="rounded border border-indigo-300/15 px-1.5 py-0.5">
+                            <span className="mb-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[9px] text-cyan-300">
+                              <span className="rounded border border-cyan-500/30 px-1.5 py-0.5">
                                 {reference.section_name ?? "Paper evidence"}
                               </span>
                               <span>{reference.chunk_id}</span>
@@ -1536,13 +1536,13 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
 
             {paper && studioTab === "ask" && (
               <div className="flex h-full min-h-[500px] flex-col">
-                <div className="mb-4 rounded-lg border border-zinc-800/80 bg-zinc-950/45 p-3 text-[10px] leading-relaxed text-zinc-500">
+                <div className="mb-4 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-[10px] leading-relaxed text-zinc-400">
                   Answers are grounded only in retrieved chunks from{" "}
                   <span className="font-mono text-zinc-300">{arxivId}</span>.
                 </div>
                 {askTurns.length === 0 && (
                   <div className="mb-4 space-y-2">
-                    <div className="text-[9px] font-mono uppercase tracking-[0.13em] text-zinc-600">
+                    <div className="text-[9px] font-mono uppercase tracking-[0.13em] text-zinc-400">
                       Start with a question
                     </div>
                     {[
@@ -1555,7 +1555,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                         key={prompt}
                         onClick={() => void submitQuestion(prompt)}
                         disabled={askLoading}
-                        className="focus-ring w-full rounded-lg border border-zinc-800/80 bg-zinc-950/30 p-2.5 text-left text-[10px] leading-relaxed text-zinc-500 transition hover:border-zinc-700 hover:text-zinc-300 disabled:opacity-50"
+                        className="focus-ring w-full rounded-lg border border-zinc-800 bg-zinc-950/60 p-2.5 text-left text-[10px] leading-relaxed text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-300 disabled:opacity-50"
                       >
                         {prompt}
                       </button>
@@ -1578,7 +1578,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                         />
                       )}
                       {turn.response && (
-                        <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-3.5">
+                        <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
                           <div className="mb-2 flex justify-end">
                             <CopyButton
                               text={turn.response.answer}
@@ -1590,8 +1590,8 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                             {turn.response.answer}
                           </MarkdownContent>
                           {turn.response.evidence.length > 0 && (
-                            <div className="mt-4 border-t border-zinc-800/70 pt-3">
-                              <div className="mb-2 text-[9px] font-mono uppercase tracking-wider text-zinc-600">
+                            <div className="mt-4 border-t border-zinc-800 pt-3">
+                              <div className="mb-2 text-[9px] font-mono uppercase tracking-wider text-zinc-400">
                                 Evidence · {turn.response.chunks_used} chunks
                               </div>
                               <div className="flex flex-wrap gap-1.5">
@@ -1608,7 +1608,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                                       })
                                     }
                                     title={item.excerpt}
-                                    className="focus-ring inline-flex items-center gap-1 rounded-md border border-indigo-300/15 bg-indigo-300/[0.05] px-2 py-1 font-mono text-[9px] text-indigo-100/75 hover:border-indigo-300/30"
+                                    className="focus-ring inline-flex items-center gap-1 rounded-md border border-cyan-500/30 bg-cyan-500/15 px-2 py-1 font-mono text-[9px] text-cyan-300 hover:border-cyan-500/30"
                                   >
                                     <FileText size={10} />
                                     {item.chunk_index !== null &&
@@ -1623,8 +1623,8 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                               </div>
                             </div>
                           )}
-                          <div className="mt-3 flex items-center justify-between border-t border-zinc-800/70 pt-2.5">
-                            <span className="text-[9px] text-zinc-700">
+                          <div className="mt-3 flex items-center justify-between border-t border-zinc-800 pt-2.5">
+                            <span className="text-[9px] text-zinc-400">
                               Feedback unavailable: this response has no trace ID.
                             </span>
                             <div className="flex gap-1">
@@ -1633,7 +1633,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                                 disabled
                                 aria-label="Helpful answer feedback unavailable"
                                 title="This API response does not include a trace_id."
-                                className="rounded p-1 text-zinc-700"
+                                className="rounded p-1 text-zinc-400"
                               >
                                 <ThumbsUp size={12} />
                               </button>
@@ -1642,7 +1642,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                                 disabled
                                 aria-label="Not helpful feedback unavailable"
                                 title="This API response does not include a trace_id."
-                                className="rounded p-1 text-zinc-700"
+                                className="rounded p-1 text-zinc-400"
                               >
                                 <ThumbsDown size={12} />
                               </button>
@@ -1653,7 +1653,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     </article>
                   ))}
                   {askLoading && (
-                    <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-3.5">
+                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
                       <ProgressList
                         steps={[
                           {
@@ -1676,7 +1676,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     event.preventDefault();
                     void submitQuestion();
                   }}
-                  className="mt-3 flex items-end gap-2 rounded-xl border border-zinc-800 bg-[#111113] p-2 transition focus-within:border-zinc-700"
+                  className="mt-3 flex items-end gap-2 rounded-xl border border-zinc-800 bg-[var(--surface-raised)] p-2 transition focus-within:border-zinc-700"
                 >
                   <label htmlFor="paper-question" className="sr-only">
                     Ask this paper
@@ -1694,13 +1694,13 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     }}
                     disabled={askLoading}
                     placeholder="Ask a question about this paper..."
-                    className="max-h-28 min-h-8 flex-1 resize-y bg-transparent px-2 py-1.5 text-[11px] leading-relaxed text-zinc-200 outline-none placeholder:text-zinc-700 disabled:opacity-50"
+                    className="max-h-28 min-h-8 flex-1 resize-y bg-transparent px-2 py-1.5 text-[11px] leading-relaxed text-zinc-200 outline-none placeholder:text-zinc-400 disabled:opacity-50"
                   />
                   <button
                     type="submit"
                     disabled={!askInput.trim() || askLoading}
                     aria-label="Submit paper question"
-                    className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-300 text-indigo-950 hover:bg-indigo-200 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-600"
+                    className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-300 text-indigo-950 hover:bg-indigo-200 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-400"
                   >
                     {askLoading ? (
                       <Loader2 size={13} className="animate-spin" />
@@ -1714,18 +1714,18 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
 
             {paper && studioTab === "related" && (
               <div>
-                <div className="mb-4 rounded-xl border border-indigo-300/10 bg-indigo-300/[0.035] p-3.5">
+                <div className="mb-4 rounded-xl border border-cyan-500/30 bg-cyan-500/15 p-3.5">
                   <div className="mb-1 flex items-center gap-2 text-[11px] font-medium text-zinc-200">
                     <Search size={13} className="text-indigo-200" />
                     Related across the corpus
                   </div>
-                  <p className="text-[10px] leading-relaxed text-zinc-600">
+                  <p className="text-[10px] leading-relaxed text-zinc-400">
                     Hybrid search uses this paper&apos;s title and abstract to find
                     semantically similar indexed papers.
                   </p>
                 </div>
                 {relatedLoading ? (
-                  <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/40 p-4">
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
                     <ProgressList
                       steps={[
                         {
@@ -1772,8 +1772,8 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                   </div>
                 ) : (
                   <div className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center">
-                    <Search size={17} className="mx-auto text-zinc-700" />
-                    <p className="mt-2 text-xs text-zinc-500">
+                    <Search size={17} className="mx-auto text-zinc-400" />
+                    <p className="mt-2 text-xs text-zinc-400">
                       No related corpus papers were returned.
                     </p>
                     <button
@@ -1781,7 +1781,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                       onClick={() => {
                         if (paper) void loadRelated(paper);
                       }}
-                      className="mt-2 text-[10px] text-indigo-200/70 hover:text-indigo-100"
+                      className="mt-2 text-[10px] text-cyan-300 hover:text-cyan-300"
                     >
                       Retry search
                     </button>
@@ -1794,7 +1794,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
           </div>
 
           {pipelinePhase === "preparing" && (
-            <div className="border-t border-zinc-800/80 bg-zinc-950/50 px-5 py-3 sm:px-6">
+            <div className="border-t border-zinc-800 bg-zinc-950/60 px-5 py-3 sm:px-6">
               <ProgressList steps={preparationSteps} />
             </div>
           )}
@@ -1817,12 +1817,12 @@ function StudioCard({
 }>) {
   const accentText = {
     zinc: "text-zinc-400",
-    emerald: "text-emerald-200/75",
-    amber: "text-amber-100/75",
-    indigo: "text-indigo-200/75",
+    emerald: "text-emerald-300",
+    amber: "text-amber-300",
+    indigo: "text-cyan-300",
   }[accent];
   return (
-    <section className="rounded-xl border border-zinc-800/80 bg-zinc-950/35 p-3.5">
+    <section className="rounded-xl border border-zinc-800 bg-zinc-950/35 p-3.5">
       <h3
         className={`mb-2 font-mono text-[9px] uppercase tracking-[0.14em] ${accentText}`}
       >
@@ -1847,11 +1847,11 @@ function InsightsFallback({
   onRetry: () => void;
 }>) {
   return (
-    <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/30 px-4 py-6 text-center">
+    <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/60 px-4 py-6 text-center">
       {generating ? (
-        <Loader2 size={16} className="mx-auto animate-spin text-indigo-200/70" />
+        <Loader2 size={16} className="mx-auto animate-spin text-cyan-300" />
       ) : (
-        <Sparkles size={16} className="mx-auto text-zinc-600" />
+        <Sparkles size={16} className="mx-auto text-zinc-400" />
       )}
       <p className="mt-2 text-[11px] font-medium text-zinc-300">
         {generating
@@ -1861,7 +1861,7 @@ function InsightsFallback({
             : "Paper insights could not be loaded."}
       </p>
       {error && (
-        <p role="alert" className="mx-auto mt-1 max-w-md text-[10px] text-rose-200/75">
+        <p role="alert" className="mx-auto mt-1 max-w-md text-[10px] text-rose-300">
           {error}
         </p>
       )}

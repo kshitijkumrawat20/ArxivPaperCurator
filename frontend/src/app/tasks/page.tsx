@@ -159,18 +159,18 @@ export default function TasksPage() {
     <main className="mx-auto max-w-[1320px] pb-12 pt-5 sm:pt-8">
       <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="mb-2 inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-indigo-200/70">
+          <div className="mb-2 inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-300">
             <Trophy size={13} /> Research benchmarks
           </div>
           <h1 className="text-2xl font-semibold tracking-[-0.035em] text-zinc-50 sm:text-3xl">
             Tasks & Leaderboards
           </h1>
-          <p className="mt-2 max-w-2xl text-xs leading-5 text-zinc-500 sm:text-sm">
+          <p className="mt-2 max-w-2xl text-xs leading-5 text-zinc-400 sm:text-sm">
             Compare reported paper results by task, dataset, and metric.
           </p>
         </div>
         {summary && (
-          <div className="font-mono text-[10px] text-zinc-600">
+          <div className="font-mono text-[10px] text-zinc-400">
             {summary.total_groups} task-dataset groups
           </div>
         )}
@@ -180,14 +180,14 @@ export default function TasksPage() {
         <div
           role="status"
           aria-label="Loading task leaderboards"
-          className="surface-card flex min-h-56 items-center justify-center rounded-xl text-xs text-zinc-500"
+          className="surface-card flex min-h-56 items-center justify-center rounded-xl text-xs text-zinc-400"
         >
           <Loader2 size={16} className="mr-2 animate-spin text-indigo-300" />
           Loading benchmark results…
         </div>
       ) : error ? (
-        <div className="surface-card rounded-xl border border-rose-300/15 p-6 text-center">
-          <p className="text-sm text-rose-200/85">{error}</p>
+        <div className="surface-card rounded-xl border border-rose-500/30 p-6 text-center">
+          <p className="text-sm text-rose-300">{error}</p>
           <button
             type="button"
             onClick={() => setReloadKey((key) => key + 1)}
@@ -198,17 +198,17 @@ export default function TasksPage() {
         </div>
       ) : taskCounts.length === 0 ? (
         <div className="surface-card rounded-xl px-5 py-14 text-center">
-          <BarChart3 size={22} className="mx-auto mb-3 text-zinc-600" />
+          <BarChart3 size={22} className="mx-auto mb-3 text-zinc-400" />
           <h2 className="text-sm font-medium text-zinc-300">
             No benchmarks extracted yet
           </h2>
-          <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-zinc-600">
+          <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-zinc-400">
             As papers are enriched, their reported tasks and benchmark results
             will appear here.
           </p>
           <Link
             href="/discover"
-            className="focus-ring mt-5 inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-2 text-xs font-medium text-zinc-900 transition hover:bg-white"
+            className="focus-ring mt-5 inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-2 text-xs font-medium text-zinc-950 transition hover:bg-white"
           >
             Browse papers <ArrowUpRight size={13} />
           </Link>
@@ -217,16 +217,16 @@ export default function TasksPage() {
         <div className="grid items-start gap-5 lg:grid-cols-[250px_minmax(0,1fr)]">
           <aside className="surface-card rounded-xl p-3 lg:sticky lg:top-5">
             <label className="flex h-9 items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-2.5">
-              <Search size={13} className="shrink-0 text-zinc-600" />
+              <Search size={13} className="shrink-0 text-zinc-400" />
               <input
                 value={taskSearch}
                 onChange={(event) => setTaskSearch(event.target.value)}
                 placeholder="Search tasks"
                 aria-label="Search tasks"
-                className="min-w-0 flex-1 bg-transparent text-xs text-zinc-200 outline-none placeholder:text-zinc-600"
+                className="min-w-0 flex-1 bg-transparent text-xs text-zinc-200 outline-none placeholder:text-zinc-400"
               />
             </label>
-            <div className="mt-3 flex items-center justify-between px-1 text-[9px] font-mono uppercase tracking-[0.12em] text-zinc-600">
+            <div className="mt-3 flex items-center justify-between px-1 text-[9px] font-mono uppercase tracking-[0.12em] text-zinc-400">
               <span>Tasks</span>
               <span>{matchingTasks.length}</span>
             </div>
@@ -245,23 +245,23 @@ export default function TasksPage() {
                     aria-current={active ? "page" : undefined}
                     className={`focus-ring w-full rounded-lg border px-2.5 py-2 text-left transition ${
                       active
-                        ? "border-indigo-300/20 bg-indigo-300/[0.07] text-zinc-100"
+                        ? "border-cyan-500/30 bg-cyan-500/15 text-zinc-100"
                         : "border-transparent text-zinc-400 hover:border-zinc-800 hover:bg-zinc-900/70 hover:text-zinc-200"
                     }`}
                   >
                     <span className="block truncate text-[11px] font-medium">
                       {task.name}
                     </span>
-                    <span className="mt-1 flex items-center gap-2 font-mono text-[9px] text-zinc-600">
+                    <span className="mt-1 flex items-center gap-2 font-mono text-[9px] text-zinc-400">
                       <span>{task.datasets.size} datasets</span>
-                      <span className="text-zinc-800">·</span>
+                      <span className="text-zinc-400">·</span>
                       <span>{task.entries} results</span>
                     </span>
                   </button>
                 );
               })}
               {matchingTasks.length === 0 && (
-                <p className="px-2.5 py-5 text-center text-[10px] text-zinc-600">
+                <p className="px-2.5 py-5 text-center text-[10px] text-zinc-400">
                   No matching tasks.
                 </p>
               )}
@@ -273,14 +273,14 @@ export default function TasksPage() {
               <>
                 <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                   <div>
-                    <div className="font-mono text-[9px] uppercase tracking-[0.13em] text-zinc-600">
+                    <div className="font-mono text-[9px] uppercase tracking-[0.13em] text-zinc-400">
                       Leaderboard task
                     </div>
                     <h2 className="mt-1 text-lg font-semibold tracking-tight text-zinc-100">
                       {selectedTask}
                     </h2>
                   </div>
-                  <span className="font-mono text-[10px] text-zinc-600">
+                  <span className="font-mono text-[10px] text-zinc-400">
                     {taskGroups.reduce(
                       (count, group) => count + group.results.length,
                       0,
@@ -290,7 +290,7 @@ export default function TasksPage() {
                 </div>
 
                 <div className="mb-4 flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-[9px] uppercase tracking-wider text-zinc-600">
+                  <span className="mr-1 text-[9px] uppercase tracking-wider text-zinc-400">
                     Dataset
                   </span>
                   <button
@@ -300,7 +300,7 @@ export default function TasksPage() {
                     className={`focus-ring rounded-full border px-2.5 py-1 text-[10px] transition ${
                       !selectedDataset
                         ? "border-zinc-600 bg-zinc-800 text-zinc-100"
-                        : "border-zinc-800 text-zinc-500 hover:text-zinc-300"
+                        : "border-zinc-800 text-zinc-400 hover:text-zinc-300"
                     }`}
                   >
                     All Datasets
@@ -313,8 +313,8 @@ export default function TasksPage() {
                       aria-pressed={selectedDataset === dataset}
                       className={`focus-ring rounded-full border px-2.5 py-1 text-[10px] transition ${
                         selectedDataset === dataset
-                          ? "border-indigo-300/25 bg-indigo-300/[0.08] text-indigo-100"
-                          : "border-zinc-800 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
+                          ? "border-cyan-500/30 bg-cyan-500/15 text-indigo-100"
+                          : "border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-300"
                       }`}
                     >
                       {dataset}
@@ -330,7 +330,7 @@ export default function TasksPage() {
                     />
                   ))}
                   {visibleGroups.length === 0 && (
-                    <div className="surface-card rounded-xl p-8 text-center text-xs text-zinc-600">
+                    <div className="surface-card rounded-xl p-8 text-center text-xs text-zinc-400">
                       No results for this dataset.
                     </div>
                   )}
@@ -352,21 +352,21 @@ function LeaderboardTable({
 
   return (
     <section className="surface-card min-w-0 overflow-hidden rounded-xl">
-      <div className="flex items-center justify-between border-b border-zinc-800/80 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
-          <BarChart3 size={13} className="shrink-0 text-indigo-300/70" />
+          <BarChart3 size={13} className="shrink-0 text-cyan-300" />
           <h3 className="truncate text-xs font-medium text-zinc-200">
             {group.dataset}
           </h3>
         </div>
-        <span className="ml-3 shrink-0 font-mono text-[9px] text-zinc-600">
+        <span className="ml-3 shrink-0 font-mono text-[9px] text-zinc-400">
           {results.length} results
         </span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[690px] border-collapse text-left">
           <thead>
-            <tr className="border-b border-zinc-800/70 bg-zinc-950/45 font-mono text-[9px] uppercase tracking-wider text-zinc-600">
+            <tr className="border-b border-zinc-800 bg-zinc-950/60 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
               <th className="w-14 px-4 py-2.5 font-normal">Rank</th>
               <th className="min-w-[220px] px-3 py-2.5 font-normal">Paper</th>
               <th className="px-3 py-2.5 font-normal">Metric</th>
@@ -383,14 +383,14 @@ function LeaderboardTable({
               return (
                 <tr
                   key={`${result.arxiv_id}-${result.metric}-${index}`}
-                  className="border-b border-zinc-800/50 last:border-0 hover:bg-zinc-900/35"
+                  className="border-b border-zinc-800 last:border-0 hover:bg-zinc-900/80"
                 >
                   <td className="px-4 py-3">
                     <span
                       className={`font-mono text-[10px] ${
                         rank === 1
                           ? "font-semibold text-amber-200"
-                          : "text-zinc-600"
+                          : "text-zinc-400"
                       }`}
                     >
                       #{rank}
@@ -399,24 +399,24 @@ function LeaderboardTable({
                   <td className="px-3 py-3">
                     <Link
                       href={`/papers/${encodeURIComponent(result.arxiv_id)}`}
-                      className="focus-ring line-clamp-2 rounded-sm text-[11px] font-medium leading-4 text-zinc-300 transition hover:text-indigo-200"
+                      className="focus-ring line-clamp-2 rounded-sm text-[11px] font-medium leading-4 text-zinc-300 transition hover:text-cyan-300"
                     >
                       {result.title}
                     </Link>
-                    <span className="mt-1 block font-mono text-[9px] text-zinc-600">
+                    <span className="mt-1 block font-mono text-[9px] text-zinc-400">
                       arXiv:{result.arxiv_id}
                     </span>
                   </td>
-                  <td className="px-3 py-3 text-[10px] text-zinc-500">
+                  <td className="px-3 py-3 text-[10px] text-zinc-400">
                     {result.metric}
                   </td>
                   <td className="px-3 py-3 font-mono text-[11px] font-semibold text-zinc-200">
                     {result.score}
                   </td>
-                  <td className="px-3 py-3 font-mono text-[10px] text-zinc-600">
+                  <td className="px-3 py-3 font-mono text-[10px] text-zinc-400">
                     {result.baseline_score ?? "—"}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-[10px] text-zinc-600">
+                  <td className="whitespace-nowrap px-4 py-3 text-[10px] text-zinc-400">
                     {dateLabel(result.published_date)}
                   </td>
                 </tr>

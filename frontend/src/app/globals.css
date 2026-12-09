@@ -6,13 +6,15 @@
 }
 
 :root {
-  color-scheme: light;
-  --canvas: #fafafa;
-  --surface: #ffffff;
-  --surface-raised: #ffffff;
-  --muted: #71717a;
-  --line: #e4e4e7;
-  --hairline: #e4e4e7;
+  color-scheme: dark;
+  --canvas: #09090b;
+  --surface: #12151c;
+  --surface-raised: #181b23;
+  --muted: #a1a1aa;
+  --line: #27272a;
+  --hairline: #27272a;
+  --ink: #f4f4f5;
+  --shell: #0c0e12;
 }
 
 * {
@@ -28,7 +30,7 @@ body {
   min-height: 100vh;
   margin: 0;
   background: var(--canvas);
-  color: #18181b;
+  color: var(--ink);
   font-family: var(--font-sans);
   font-feature-settings: "ss01" on;
   -webkit-font-smoothing: antialiased;
@@ -46,20 +48,21 @@ button {
 }
 
 ::selection {
-  background: #a5f3fc;
-  color: #18181b;
+  background: rgb(34 211 238 / 0.3);
+  color: #f4f4f5;
 }
 
 .surface-card {
   border: 1px solid var(--line);
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(24 24 27 / 0.04);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
 }
 
 .skeleton-shimmer {
   background: linear-gradient(
     100deg,
-    #f4f4f5 20%, #e4e4e7 38%, #f4f4f5 56%
+    #181b23 20%, #27272a 38%, #181b23 56%
   );
   background-size: 220% 100%;
   animation: skeleton-shimmer 1.7s ease-in-out infinite;
@@ -89,7 +92,7 @@ button {
 }
 
 .focus-ring:focus-visible {
-  outline: 2px solid #0891b2;
+  outline: 2px solid #22d3ee;
   outline-offset: 3px;
 }
 
@@ -108,17 +111,6 @@ button {
 .pulse-soft {
   animation: pulse-soft 1.8s ease-in-out infinite;
 }
-
-/* Transitional utility harmonisation: legacy dark utility classes remain readable
-   while individual screens migrate to the editorial tokens. */
-.bg-zinc-950, .bg-zinc-950\/70, .bg-\[\#09090b\]\/80, .bg-\[\#0c0c0e\]\/95 { background-color: #fff !important; }
-.bg-zinc-900, .bg-zinc-900\/60, .bg-zinc-900\/50, .bg-zinc-900\/70, .bg-zinc-900\/35, .bg-zinc-900\/90, .bg-zinc-900\/45, .bg-zinc-900\/55 { background-color: #fafafa !important; }
-.border-zinc-800, .border-zinc-800\/80, .border-zinc-800\/70, .border-zinc-800\/60, .border-zinc-800\/50, .border-zinc-700, .border-zinc-700\/80 { border-color: var(--hairline) !important; }
-.text-zinc-50, .text-zinc-100, .text-zinc-200, .text-zinc-300 { color: #18181b !important; }
-.text-zinc-400, .text-zinc-500, .text-zinc-600 { color: #52525b !important; }
-.text-indigo-300, .text-indigo-200, .text-indigo-100 { color: #0e7490 !important; }
-.bg-indigo-400, .bg-zinc-100 { background-color: #0891b2 !important; }
-.bg-zinc-100 { color: white !important; }
 
 @media (prefers-reduced-motion: reduce) {
   *,

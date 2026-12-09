@@ -28,7 +28,7 @@ export function PaperInsightsSkeleton() {
         {Array.from({ length: 4 }, (_, index) => (
           <div
             key={index}
-            className="rounded-xl border border-zinc-800/80 bg-zinc-900/35 p-3.5"
+            className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-3.5"
           >
             <SkeletonBar className="mb-3 h-2.5 w-20" />
             <SkeletonBar className="mb-2 h-3 w-full" />
@@ -37,7 +37,7 @@ export function PaperInsightsSkeleton() {
           </div>
         ))}
       </div>
-      <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/40 p-4">
+      <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4">
         <SkeletonBar className="mb-4 h-3 w-36" />
         <SkeletonBar className="mb-2 h-3 w-full" />
         <SkeletonBar className="mb-2 h-3 w-[84%]" />
@@ -59,14 +59,14 @@ export function PaperTriageBanner({
     <section aria-label="30-second paper triage" className="mb-7">
       <div className="mb-2 flex items-center justify-between gap-3">
         <div>
-          <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-zinc-600">
+          <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-zinc-400">
             Paper intelligence
           </p>
           <h2 className="mt-1 text-sm font-medium text-zinc-100">
             30-second triage
           </h2>
         </div>
-        <span className="rounded-full border border-zinc-800 bg-zinc-900/50 px-2 py-1 font-mono text-[9px] text-zinc-600">
+        <span className="rounded-full border border-zinc-800 bg-zinc-900/80 px-2 py-1 font-mono text-[9px] text-zinc-400">
           RESEARCH SNAPSHOT
         </span>
       </div>
@@ -74,9 +74,9 @@ export function PaperTriageBanner({
         {cards.map(({ label, content }) => (
           <article
             key={label}
-            className="rounded-xl border border-zinc-800/80 bg-zinc-900/35 p-3.5 transition-colors hover:border-zinc-700/80"
+            className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-3.5 transition-colors hover:border-zinc-700/80"
           >
-            <h3 className="mb-2 font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-500">
+            <h3 className="mb-2 font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400">
               {label}
             </h3>
             <p className="text-[11px] leading-[1.75] text-zinc-300">
@@ -84,18 +84,18 @@ export function PaperTriageBanner({
             </p>
           </article>
         ))}
-        <article className="rounded-xl border border-zinc-800/80 bg-zinc-900/35 p-3.5 transition-colors hover:border-zinc-700/80">
-          <h3 className="mb-2 font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-500">
+        <article className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-3.5 transition-colors hover:border-zinc-700/80">
+          <h3 className="mb-2 font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400">
             Limitations
           </h3>
           {insights.triage.limitations.length > 0 ? (
-            <ul className="list-disc space-y-1 pl-3.5 text-[11px] leading-[1.65] text-zinc-300 marker:text-zinc-600">
+            <ul className="list-disc space-y-1 pl-3.5 text-[11px] leading-[1.65] text-zinc-300 marker:text-zinc-400">
               {insights.triage.limitations.slice(0, 3).map((limitation) => (
                 <li key={limitation}>{limitation}</li>
               ))}
             </ul>
           ) : (
-            <p className="text-[11px] leading-[1.75] text-zinc-500">
+            <p className="text-[11px] leading-[1.75] text-zinc-400">
               No limitations were identified in the available text.
             </p>
           )}
@@ -180,15 +180,15 @@ export function CodeAndReproCard({
           <h2 className="text-sm font-semibold text-zinc-100">Code &amp; Models</h2>
         </div>
         {!hasOfficialRepository && (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/45 px-3 py-2.5">
-            <span className="text-[10px] text-zinc-500">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
+            <span className="text-[10px] text-zinc-300">
               No official repository linked
             </span>
             <a
               href={searchUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-[10px] text-indigo-200/75 transition hover:text-indigo-100"
+              className="inline-flex items-center gap-1 text-[10px] text-cyan-400 transition hover:text-cyan-300"
             >
               Search GitHub <ExternalLink size={10} />
             </a>
@@ -204,28 +204,28 @@ export function CodeAndReproCard({
                   href={repository.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="group block rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-3.5 transition hover:border-zinc-700/80 hover:bg-zinc-900/55"
+                  className="group block rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5 transition hover:border-zinc-700/80 hover:bg-zinc-900/80"
                 >
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider text-zinc-500">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
                       {isHuggingFace ? <Code2 size={11} /> : <Github size={11} />}
                       {isHuggingFace ? "Hugging Face" : "GitHub"}
                       {repository.is_official && (
-                        <span className="rounded border border-emerald-300/15 bg-emerald-300/[0.05] px-1.5 py-0.5 text-[8px] text-emerald-200/70">
+                        <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[8px] text-emerald-300">
                           OFFICIAL
                         </span>
                       )}
                     </span>
                     <ExternalLink
                       size={11}
-                      className="text-zinc-700 transition group-hover:text-zinc-300"
+                      className="text-zinc-400 transition group-hover:text-zinc-300"
                     />
                   </div>
                   <div className="break-all text-xs font-medium text-zinc-200">
                     {repository.owner}/{repository.repo}
                   </div>
                   {repository.description && (
-                    <p className="mt-1.5 line-clamp-2 text-[10px] leading-relaxed text-zinc-500">
+                    <p className="mt-1.5 line-clamp-2 text-[10px] leading-relaxed text-zinc-400">
                       {repository.description}
                     </p>
                   )}
@@ -236,7 +236,7 @@ export function CodeAndReproCard({
                       </span>
                     )}
                     {repository.language && (
-                      <span className="rounded-md border border-zinc-800 bg-zinc-900/70 px-2 py-1 font-mono text-[9px] text-zinc-500">
+                      <span className="rounded-md border border-zinc-800 bg-zinc-900/70 px-2 py-1 font-mono text-[9px] text-zinc-400">
                         {repository.language}
                       </span>
                     )}
@@ -246,16 +246,16 @@ export function CodeAndReproCard({
             })}
           </div>
         ) : (
-          <div className="rounded-xl border border-dashed border-zinc-800 px-4 py-6 text-center">
-            <Github size={16} className="mx-auto text-zinc-700" />
-            <p className="mt-2 text-[10px] text-zinc-500">
+          <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/60 text-zinc-300 px-4 py-6 text-center">
+            <Github size={16} className="mx-auto text-zinc-400" />
+            <p className="mt-2 text-[10px] text-zinc-300">
               No repository links were found in the paper.
             </p>
           </div>
         )}
         {insights.huggingface_links.length > 0 && (
           <div className="mt-4">
-            <h3 className="mb-2 font-mono text-[9px] uppercase tracking-[0.14em] text-zinc-500">
+            <h3 className="mb-2 font-mono text-[9px] uppercase tracking-[0.14em] text-zinc-400">
               Hugging Face artifacts
             </h3>
             <div className="space-y-2">
@@ -272,21 +272,21 @@ export function CodeAndReproCard({
                     target="_blank"
                     rel="noreferrer"
                     key={`${artifact.type}-${artifact.id}-${artifact.url}`}
-                    className="group flex min-w-0 items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-3 transition hover:border-zinc-700/80 hover:bg-zinc-900/55"
+                    className="group flex min-w-0 items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 transition hover:border-zinc-700/80 hover:bg-zinc-900/80"
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <Icon size={12} className="shrink-0 text-amber-200/60" />
+                      <Icon size={12} className="shrink-0 text-amber-300" />
                       <span className="truncate text-[10px] text-zinc-300">
                         {artifact.id}
                       </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
-                      <span className="rounded border border-amber-200/10 bg-amber-200/[0.04] px-1.5 py-0.5 font-mono text-[8px] uppercase text-amber-100/60">
+                      <span className="rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[8px] uppercase text-amber-300">
                         {artifact.type[0].toUpperCase() + artifact.type.slice(1)}
                       </span>
                       <ExternalLink
                         size={10}
-                        className="text-zinc-700 transition group-hover:text-zinc-300"
+                        className="text-zinc-400 transition group-hover:text-zinc-300"
                       />
                     </span>
                   </a>
@@ -297,9 +297,9 @@ export function CodeAndReproCard({
         )}
       </div>
 
-      <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/40">
-        <div className="border-b border-zinc-800/70 px-3.5 py-3">
-          <h3 className="font-mono text-[9px] uppercase tracking-[0.14em] text-zinc-500">
+      <div className="rounded-xl border border-zinc-800 bg-zinc-950/60">
+        <div className="border-b border-zinc-800 px-3.5 py-3">
+          <h3 className="font-mono text-[9px] uppercase tracking-[0.14em] text-zinc-400">
             Reproducibility &amp; Implementation Specs
           </h3>
         </div>
@@ -309,7 +309,7 @@ export function CodeAndReproCard({
               key={label}
               className="grid grid-cols-[minmax(92px,0.7fr)_minmax(0,1.3fr)] gap-3 py-2.5 text-[10px]"
             >
-              <dt className="flex items-start gap-1.5 text-zinc-600">
+              <dt className="flex items-start gap-1.5 text-zinc-400">
                 {Icon && <Icon size={11} className="mt-0.5 shrink-0" />}
                 {label}
               </dt>
@@ -379,16 +379,16 @@ export function BenchmarksPanel({
               Results &amp; Benchmarks
             </h2>
           </div>
-          <p className="mt-1 text-[10px] text-zinc-600">
+          <p className="mt-1 text-[10px] text-zinc-400">
             Reported results extracted from the paper
           </p>
         </div>
-        <span className="rounded-full border border-zinc-800 bg-zinc-950/60 px-2 py-1 font-mono text-[9px] text-zinc-500">
+        <span className="rounded-full border border-zinc-800 bg-zinc-950/60 px-2 py-1 font-mono text-[9px] text-zinc-400">
           {benchmarks.length} results
         </span>
       </div>
       {benchmarks.length > 0 ? (
-        <div className="scrollbar-thin overflow-x-auto rounded-xl border border-zinc-800/80">
+        <div className="scrollbar-thin overflow-x-auto rounded-xl border border-zinc-800">
           <table className="w-full min-w-[560px] border-collapse text-left text-[10px]">
             <thead className="bg-zinc-900/90">
               <tr>
@@ -402,7 +402,7 @@ export function BenchmarksPanel({
                           : "ascending"
                         : "none"
                     }
-                    className="border-b border-zinc-800 px-3 py-2.5 font-medium text-zinc-500"
+                    className="border-b border-zinc-800 px-3 py-2.5 font-medium text-zinc-400"
                   >
                     <button
                       type="button"
@@ -428,22 +428,22 @@ export function BenchmarksPanel({
               {sortedBenchmarks.map((benchmark, index) => (
                 <tr
                   key={`${benchmark.task}-${benchmark.dataset}-${benchmark.metric}-${index}`}
-                  className="border-b border-zinc-800/60 last:border-0 hover:bg-zinc-900/40"
+                  className="border-b border-zinc-800 last:border-0 hover:bg-zinc-900/40"
                 >
                   <td className="px-3 py-3 text-zinc-300">
                     <Link
                       href={`/tasks?task=${encodeURIComponent(benchmark.task)}`}
-                      className="focus-ring rounded-sm transition hover:text-indigo-200"
+                      className="focus-ring rounded-sm text-cyan-400 transition hover:text-cyan-300"
                     >
                       {benchmark.task}
                     </Link>
                   </td>
                   <td className="px-3 py-3 text-zinc-400">{benchmark.dataset}</td>
-                  <td className="px-3 py-3 text-zinc-500">{benchmark.metric}</td>
+                  <td className="px-3 py-3 text-zinc-400">{benchmark.metric}</td>
                   <td className="whitespace-nowrap px-3 py-3 font-mono font-bold text-zinc-100">
                     {benchmark.score}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-3 font-mono text-zinc-500">
+                  <td className="whitespace-nowrap px-3 py-3 font-mono text-zinc-400">
                     {benchmark.baseline_score ?? "—"}
                   </td>
                 </tr>
@@ -452,9 +452,9 @@ export function BenchmarksPanel({
           </table>
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center">
-          <BarChart3 size={17} className="mx-auto text-zinc-700" />
-          <p className="mt-2 text-[11px] text-zinc-500">
+        <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/60 text-zinc-300 px-4 py-8 text-center">
+          <BarChart3 size={17} className="mx-auto text-zinc-400" />
+          <p className="mt-2 text-[11px] text-zinc-400">
             No benchmark results were reported in the available paper text.
           </p>
         </div>
@@ -486,7 +486,7 @@ export function MathSymbolsPanel({
         <Sigma size={15} className="text-zinc-300" />
         <div>
           <h2 className="text-sm font-semibold text-zinc-100">Math &amp; Symbols</h2>
-          <p className="mt-1 text-[10px] text-zinc-600">
+          <p className="mt-1 text-[10px] text-zinc-400">
             Key equations decoded from the paper
           </p>
         </div>
@@ -496,12 +496,12 @@ export function MathSymbolsPanel({
           {equations.map((equation, index) => (
             <article
               key={`${equation.name}-${index}`}
-              className="rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-3.5"
+              className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5"
             >
-              <div className="mb-2 font-mono text-[9px] uppercase tracking-wider text-zinc-500">
+              <div className="mb-2 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
                 {equation.name || `Equation ${index + 1}`}
               </div>
-              <div className="overflow-x-auto rounded-lg border border-zinc-800/70 bg-black/20 px-3 py-2">
+              <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-black/20 px-3 py-2">
                 <MarkdownContent className="text-[12px]">
                   {renderEquation(equation.latex)}
                 </MarkdownContent>
@@ -511,15 +511,15 @@ export function MathSymbolsPanel({
                   {equation.explanation}
                 </p>
               )}
-              <details className="group mt-3 border-t border-zinc-800/70 pt-2.5">
-                <summary className="flex cursor-pointer list-none items-center justify-between text-[10px] text-zinc-500 transition hover:text-zinc-300">
+              <details className="group mt-3 border-t border-zinc-800 pt-2.5">
+                <summary className="flex cursor-pointer list-none items-center justify-between text-[10px] text-zinc-400 transition hover:text-zinc-300">
                   <span>
                     Symbol legend{" "}
-                    <span className="font-mono text-zinc-700">
+                    <span className="font-mono text-zinc-400">
                       ({equation.symbols.length})
                     </span>
                   </span>
-                  <span className="text-zinc-700 transition group-open:rotate-180">
+                  <span className="text-zinc-400 transition group-open:rotate-180">
                     <ArrowDown size={12} />
                   </span>
                 </summary>
@@ -530,15 +530,15 @@ export function MathSymbolsPanel({
                         key={`${item.symbol}-${symbolIndex}`}
                         className="inline-flex max-w-full items-start gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/60 px-2 py-1.5 text-[9px]"
                       >
-                        <code className="shrink-0 font-mono text-indigo-200/90">
+                        <code className="shrink-0 font-mono text-cyan-300">
                           {item.symbol}
                         </code>
-                        <span className="text-zinc-500">{item.meaning}</span>
+                        <span className="text-zinc-400">{item.meaning}</span>
                       </span>
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-2 text-[10px] text-zinc-600">
+                  <p className="mt-2 text-[10px] text-zinc-400">
                     Symbol definitions were not available.
                   </p>
                 )}
@@ -547,9 +547,9 @@ export function MathSymbolsPanel({
           ))}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center">
-          <Sigma size={18} className="mx-auto text-zinc-700" />
-          <p className="mt-2 text-[11px] text-zinc-500">
+        <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/60 text-zinc-300 px-4 py-8 text-center">
+          <Sigma size={18} className="mx-auto text-zinc-400" />
+          <p className="mt-2 text-[11px] text-zinc-400">
             No key equations were extracted for this paper.
           </p>
         </div>
