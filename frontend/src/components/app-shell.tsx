@@ -13,6 +13,7 @@ import {
   Menu,
   MessageSquareText,
   Search,
+  Trophy,
   Sparkles,
   X,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import { useAuth } from "@/components/auth-provider";
 
 const navigation = [
   { href: "/discover", label: "Discover & Radar", icon: Compass },
+  { href: "/tasks", label: "Tasks & Leaderboards", icon: Trophy },
   { href: "/match", label: "Project Matcher", icon: FlaskConical },
   { href: "/copilot", label: "Research Copilot", icon: MessageSquareText },
   { href: "/saved", label: "Saved Papers", icon: Bookmark },
@@ -417,7 +419,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
           <main
             className={
               isPaperWorkspace
-                ? "h-[calc(100vh-62px)] min-h-0 overflow-y-auto p-0 xl:overflow-hidden"
+                ? "min-h-[calc(100vh-62px)] p-0"
                 : "mx-auto min-h-[calc(100vh-62px)] max-w-[1440px] px-5 py-8 sm:px-8 lg:px-10"
             }
           >

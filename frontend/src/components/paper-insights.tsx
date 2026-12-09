@@ -12,6 +12,7 @@ import {
   Github,
   Sigma,
 } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { MarkdownContent } from "@/components/markdown-content";
 import type { PaperInsights } from "@/lib/api";
@@ -50,8 +51,8 @@ export function PaperTriageBanner({
 }: Readonly<{ insights: PaperInsights }>) {
   const cards = [
     { label: "Problem", content: insights.triage.problem },
-    { label: "Core delta", content: insights.triage.core_delta },
-    { label: "Key result", content: insights.triage.main_result },
+    { label: "Core Delta", content: insights.triage.core_delta },
+    { label: "Main Result", content: insights.triage.main_result },
   ];
 
   return (
@@ -127,6 +128,9 @@ export function CodeAndReproCard({
     /^batch.?size$/i,
     /^(parameters|model.?parameters|#params)$/i,
   ];
+  const additionalHyperparameters = Object.entries(hyperparameters).filter(
+    ([key]) => !knownKeys.some((matcher) => matcher.test(key)),
+  );
   const rows = [
     {
       label: "Datasets",
@@ -155,9 +159,16 @@ export function CodeAndReproCard({
         findHyperparameter(hyperparameters, knownKeys[2]),
       icon: null,
     },
-    ...Object.entries(hyperparameters)
-      .filter(([key]) => !knownKeys.some((matcher) => matcher.test(key)))
-      .map(([label, value]) => ({ label, value, icon: null })),
+    {
+      label: "Hyperparameters",
+      value:
+        additionalHyperparameters.length > 0
+          ? additionalHyperparameters
+              .map(([key, value]) => `${key}: ${value}`)
+              .join("; ")
+          : "No additional values reported",
+      icon: null,
+    },
   ];
   const searchUrl = `https://github.com/search?q=${encodeURIComponent(`${title} arXiv code`)}&type=repositories`;
 
@@ -171,7 +182,7 @@ export function CodeAndReproCard({
         {!hasOfficialRepository && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/45 px-3 py-2.5">
             <span className="text-[10px] text-zinc-500">
-              No official repo linked
+              No official repository linked
             </span>
             <a
               href={searchUrl}
@@ -242,12 +253,54 @@ export function CodeAndReproCard({
             </p>
           </div>
         )}
+        {insights.huggingface_links.length > 0 && (
+          <div className="mt-4">
+            <h3 className="mb-2 font-mono text-[9px] uppercase tracking-[0.14em] text-zinc-500">
+              Hugging Face artifacts
+            </h3>
+            <div className="space-y-2">
+              {insights.huggingface_links.map((artifact) => {
+                const Icon =
+                  artifact.type === "dataset"
+                    ? Database
+                    : artifact.type === "model"
+                      ? Cpu
+                      : Code2;
+                return (
+                  <a
+                    href={artifact.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    key={`${artifact.type}-${artifact.id}-${artifact.url}`}
+                    className="group flex min-w-0 items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-3 transition hover:border-zinc-700/80 hover:bg-zinc-900/55"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Icon size={12} className="shrink-0 text-amber-200/60" />
+                      <span className="truncate text-[10px] text-zinc-300">
+                        {artifact.id}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <span className="rounded border border-amber-200/10 bg-amber-200/[0.04] px-1.5 py-0.5 font-mono text-[8px] uppercase text-amber-100/60">
+                        {artifact.type[0].toUpperCase() + artifact.type.slice(1)}
+                      </span>
+                      <ExternalLink
+                        size={10}
+                        className="text-zinc-700 transition group-hover:text-zinc-300"
+                      />
+                    </span>
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/40">
         <div className="border-b border-zinc-800/70 px-3.5 py-3">
           <h3 className="font-mono text-[9px] uppercase tracking-[0.14em] text-zinc-500">
-            Implementation specs
+            Reproducibility &amp; Implementation Specs
           </h3>
         </div>
         <dl className="divide-y divide-zinc-800/60 px-3.5">
@@ -322,7 +375,9 @@ export function BenchmarksPanel({
         <div>
           <div className="flex items-center gap-2">
             <BarChart3 size={14} className="text-zinc-300" />
-            <h2 className="text-sm font-semibold text-zinc-100">Benchmarks</h2>
+            <h2 className="text-sm font-semibold text-zinc-100">
+              Results &amp; Benchmarks
+            </h2>
           </div>
           <p className="mt-1 text-[10px] text-zinc-600">
             Reported results extracted from the paper
@@ -375,7 +430,14 @@ export function BenchmarksPanel({
                   key={`${benchmark.task}-${benchmark.dataset}-${benchmark.metric}-${index}`}
                   className="border-b border-zinc-800/60 last:border-0 hover:bg-zinc-900/40"
                 >
-                  <td className="px-3 py-3 text-zinc-300">{benchmark.task}</td>
+                  <td className="px-3 py-3 text-zinc-300">
+                    <Link
+                      href={`/tasks?task=${encodeURIComponent(benchmark.task)}`}
+                      className="focus-ring rounded-sm transition hover:text-indigo-200"
+                    >
+                      {benchmark.task}
+                    </Link>
+                  </td>
                   <td className="px-3 py-3 text-zinc-400">{benchmark.dataset}</td>
                   <td className="px-3 py-3 text-zinc-500">{benchmark.metric}</td>
                   <td className="whitespace-nowrap px-3 py-3 font-mono font-bold text-zinc-100">

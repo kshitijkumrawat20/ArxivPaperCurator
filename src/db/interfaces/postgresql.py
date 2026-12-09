@@ -54,6 +54,50 @@ class PostgresSQLDatabase(BaseDatabase):
                         )
                     )
 
+    def _ensure_paper_insight_columns(self) -> None:
+        """Add insight fields to existing deployments without requiring Alembic."""
+        engine = self.engine
+        if engine is None:
+            return
+        inspector = inspect(engine)
+        if not inspector.has_table("paper_insights"):
+            return
+
+        existing_columns = {
+            column["name"] for column in inspector.get_columns("paper_insights")
+        }
+        with engine.begin() as connection:
+            if engine.dialect.name == "postgresql":
+                connection.execute(
+                    text(
+                        "ALTER TABLE paper_insights "
+                        "ADD COLUMN IF NOT EXISTS methods JSONB NOT NULL "
+                        "DEFAULT '[]'::jsonb"
+                    )
+                )
+                connection.execute(
+                    text(
+                        "ALTER TABLE paper_insights "
+                        "ADD COLUMN IF NOT EXISTS huggingface_links JSONB NOT NULL "
+                        "DEFAULT '[]'::jsonb"
+                    )
+                )
+            elif engine.dialect.name == "sqlite":
+                if "methods" not in existing_columns:
+                    connection.execute(
+                        text(
+                            "ALTER TABLE paper_insights ADD COLUMN "
+                            "methods JSON NOT NULL DEFAULT '[]'"
+                        )
+                    )
+                if "huggingface_links" not in existing_columns:
+                    connection.execute(
+                        text(
+                            "ALTER TABLE paper_insights ADD COLUMN "
+                            "huggingface_links JSON NOT NULL DEFAULT '[]'"
+                        )
+                    )
+
     def startup(self) -> None: 
         """Initialize the database connection and create tables."""
         try: 
@@ -87,6 +131,7 @@ class PostgresSQLDatabase(BaseDatabase):
             import src.models.user_profile  # noqa: F401
 
             Base.metadata.create_all(bind = self.engine) # Create all tables defined in the SQLAlchemy models if they do not already exist in the database.Base is the declarative base class that contains the metadata for all the models.
+            self._ensure_paper_insight_columns()
             self._ensure_user_id_column_width()
 
             # check if tany tables is created 

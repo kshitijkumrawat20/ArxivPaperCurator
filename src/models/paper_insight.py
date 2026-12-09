@@ -3,8 +3,8 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, JSON, String, UniqueConstraint
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Column, DateTime, JSON, String, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from src.db.interfaces.postgresql import Base
 
@@ -20,6 +20,18 @@ class PaperInsight(Base):
     benchmarks = Column(JSON, nullable=True)
     reproducibility_specs = Column(JSON, nullable=True)
     key_equations = Column(JSON, nullable=True)
+    methods = Column(
+        JSON().with_variant(JSONB, "postgresql"),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
+    huggingface_links = Column(
+        JSON().with_variant(JSONB, "postgresql"),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(
         DateTime(timezone=True),

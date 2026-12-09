@@ -10,6 +10,12 @@ export function setClerkTokenGetter(getter: ClerkTokenGetter | null): void {
   clerkTokenGetter = getter;
 }
 
+export function getTasksSummary(
+  signal?: AbortSignal,
+): Promise<TasksSummaryResponse> {
+  return request<TasksSummaryResponse>("/papers/tasks/summary", { signal });
+}
+
 export function getPaperInsights(
   id: string,
   signal?: AbortSignal,
@@ -52,6 +58,7 @@ export interface MetadataPaper {
   score?: number | null;
   has_code?: boolean;
   benchmarks_count?: number;
+  insight_summary?: PaperInsightSummary | null;
 }
 
 export interface DiscoveryResponse {
@@ -312,6 +319,12 @@ export interface PaperInsights {
     main_result: string;
     limitations: string[];
   };
+  methods: string[];
+  huggingface_links: Array<{
+    url: string;
+    type: "model" | "dataset" | "space";
+    id: string;
+  }>;
   code_repositories: Array<{
     url: string;
     owner: string;
@@ -327,6 +340,8 @@ export interface PaperInsights {
     metric: string;
     score: string;
     baseline_score: string | null;
+    numeric_value: number | null;
+    higher_is_better: boolean;
   }>;
   reproducibility_specs: {
     model_parameters: string | null;
@@ -340,6 +355,38 @@ export interface PaperInsights {
     explanation: string;
     symbols: Array<{ symbol: string; meaning: string }>;
   }>;
+}
+
+export interface PaperInsightSummary {
+  has_code: boolean;
+  top_repo: string | null;
+  huggingface_count: number;
+  benchmarks_count: number;
+  tldr_problem: string | null;
+  tasks: string[];
+  methods: string[];
+}
+
+export interface TaskBenchmarkResult {
+  arxiv_id: string;
+  title: string;
+  published_date: string;
+  metric: string;
+  score: string;
+  baseline_score: string | null;
+  numeric_value: number | null;
+  higher_is_better: boolean;
+}
+
+export interface TaskBenchmarkGroup {
+  task: string;
+  dataset: string;
+  results: TaskBenchmarkResult[];
+}
+
+export interface TasksSummaryResponse {
+  total_groups: number;
+  groups: TaskBenchmarkGroup[];
 }
 
 export interface PaperResponse {
@@ -360,6 +407,7 @@ export interface PaperResponse {
   pdf_processing_date?: string | null;
   created_at: string;
   updated_at: string;
+  insight_summary?: PaperInsightSummary | null;
 }
 
 export interface PaperSearchResponse {
@@ -418,6 +466,7 @@ export interface PaperPreview {
   retrieval_rank?: number;
   has_code?: boolean;
   benchmarks_count?: number;
+  insight_summary?: PaperInsightSummary | null;
   matched_topics?: string[];
   match_signals?: Array<{
     source_field?: string;

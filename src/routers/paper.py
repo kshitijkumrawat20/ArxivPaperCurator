@@ -1,4 +1,5 @@
 import asyncio
+
 from datetime import date
 
 from fastapi import APIRouter, Depends , HTTPException, Path, Query
@@ -15,7 +16,11 @@ from src.schema.api.project_match import ProjectMatchRequest, ProjectMatchRespon
 from src.schema.api.research_radar import ResearchRadarRequest, ResearchRadarResponse
 from src.schema.arxiv.paper import PaperResponse, PaperSearchResponse
 from src.schema.api.search import MetadataDiscoveryResponse
-from src.schema.api.paper_insights import PaperInsightsData, PaperInsightsResponse
+from src.schema.api.paper_insights import (
+    PaperInsightsData,
+    PaperInsightsResponse,
+    TasksSummaryResponse,
+)
 from src.respositories.paper import PaperRepository 
 from src.services.metadata_discovery import MetadataDiscoveryService
 from src.services.paper_scoped_rag import (
@@ -53,6 +58,7 @@ from src.services.research_radar import ResearchRadarService, ResearchRadarUnava
 from src.middleware import rate_limit
 
 router = APIRouter(prefix = "/papers", tags=["Papers"])
+_INSIGHT_GENERATION_LOCKS: dict[str, asyncio.Lock] = {}
 
 
 def _paper_insights_response(arxiv_id: str, record) -> PaperInsightsResponse:
@@ -63,6 +69,8 @@ def _paper_insights_response(arxiv_id: str, record) -> PaperInsightsResponse:
             "benchmarks": record.benchmarks or [],
             "reproducibility_specs": record.reproducibility_specs or {},
             "key_equations": record.key_equations or [],
+            "methods": getattr(record, "methods", None) or [],
+            "huggingface_links": getattr(record, "huggingface_links", None) or [],
         }
     )
     return PaperInsightsResponse(
@@ -95,45 +103,49 @@ async def generate_paper_insights(
     db: SessionDep,
     ollama: OllamaDep,
     settings: SettingsDep,
+    force_refresh: bool = Query(default=False),
 ) -> PaperInsightsResponse:
     """Generate and cache structured insights for an existing paper."""
     paper = PaperRepository(db).get_by_arxiv_id(arxiv_id)
     if paper is None:
         raise HTTPException(status_code=404, detail=f"Paper {arxiv_id!r} was not found")
     repository = PaperInsightRepository(db)
-    cached = repository.get_by_arxiv_id(arxiv_id)
-    if cached is not None:
-        return _paper_insights_response(arxiv_id, cached)
-    extractor = PaperInsightsExtractor(
-        ollama,
-        model=settings.selected_llm_model,
-        generation_timeout_seconds=settings.deep_dive.generation_timeout_seconds,
-    )
-    try:
-        insights = await extractor.extract(
-            title=paper.title,
-            abstract=paper.abstract or "",
-            raw_text=paper.raw_text or "",
-            sections=paper.sections or [],
+    lock = _INSIGHT_GENERATION_LOCKS.setdefault(arxiv_id, asyncio.Lock())
+    async with lock:
+        if not force_refresh:
+            cached = repository.get_by_arxiv_id(arxiv_id)
+            if cached is not None:
+                return _paper_insights_response(arxiv_id, cached)
+        extractor = PaperInsightsExtractor(
+            ollama,
+            model=settings.selected_llm_model,
+            generation_timeout_seconds=settings.deep_dive.generation_timeout_seconds,
         )
-    except asyncio.TimeoutError as exc:
-        raise HTTPException(
-            status_code=504,
-            detail={"code": "insight_generation_timeout", "message": "Paper insight generation timed out."},
-        ) from exc
-    except Exception as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={"code": "insight_generation_unavailable", "message": "Paper insights could not be generated."},
-        ) from exc
-    try:
-        record = repository.save(arxiv_id, insights.model_dump(mode="json"))
-    except Exception as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={"code": "insight_persistence_unavailable", "message": "Paper insights could not be saved."},
-        ) from exc
-    return _paper_insights_response(arxiv_id, record)
+        try:
+            insights = await extractor.extract(
+                title=paper.title,
+                abstract=paper.abstract or "",
+                raw_text=paper.raw_text or "",
+                sections=paper.sections or [],
+            )
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(
+                status_code=504,
+                detail={"code": "insight_generation_timeout", "message": "Paper insight generation timed out."},
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "insight_generation_unavailable", "message": "Paper insights could not be generated."},
+            ) from exc
+        try:
+            record = repository.save(arxiv_id, insights.model_dump(mode="json"))
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "insight_persistence_unavailable", "message": "Paper insights could not be saved."},
+            ) from exc
+        return _paper_insights_response(arxiv_id, record)
 
 
 @router.get("/", response_model=PaperSearchResponse)
@@ -146,11 +158,21 @@ def list_paper(
     paper_repo = PaperRepository(db)
     papers = paper_repo.get_all(limit=limit, offset=offset)
     total_count = paper_repo.get_count()
-    return PaperSearchResponse(papers=[PaperResponse.model_validate(paper) for paper in papers], total=total_count)
+    summaries = PaperInsightRepository(db).get_summaries_by_arxiv_ids(
+        [paper.arxiv_id for paper in papers]
+    )
+    responses = [
+        PaperResponse.model_validate(paper).model_copy(
+            update={"insight_summary": summaries.get(paper.arxiv_id)}
+        )
+        for paper in papers
+    ]
+    return PaperSearchResponse(papers=responses, total=total_count)
 
 
 @router.get("/discover", response_model=MetadataDiscoveryResponse)
 def discover_papers(
+    db: SessionDep,
     opensearch: OpenSearchDep,
     query: str = Query(default="", max_length=500),
     categories: list[str] | None = Query(default=None),
@@ -168,13 +190,26 @@ def discover_papers(
         )
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Paper discovery search is currently unavailable") from exc
+    summaries = PaperInsightRepository(db).get_summaries_by_arxiv_ids(
+        [hit["arxiv_id"] for hit in result["hits"]]
+    )
+    hydrated_hits = [
+        {**hit, "insight_summary": summaries.get(hit["arxiv_id"])}
+        for hit in result["hits"]
+    ]
     return MetadataDiscoveryResponse(
         query=query,
         total=result["total"],
         size=size,
         **{"from": offset},
-        papers=result["hits"],
+        papers=hydrated_hits,
     )
+
+
+@router.get("/tasks/summary", response_model=TasksSummaryResponse)
+def get_tasks_summary(db: SessionDep) -> TasksSummaryResponse:
+    """Aggregate benchmark results by normalized task and dataset."""
+    return PaperInsightRepository(db).get_tasks_summary()
 
 
 @router.post(

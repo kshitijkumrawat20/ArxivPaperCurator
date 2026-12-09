@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from src.routers.paper import discover_papers
 
 
-def test_discovery_route_serializes_paper_result_and_filters():
+def test_discovery_route_serializes_paper_result_and_filters(monkeypatch):
     opensearch = MagicMock()
     opensearch.search_paper_metadata.return_value = {
         "hits": {"total": {"value": 1}, "hits": [{"_score": 2.0, "_source": {
@@ -17,8 +17,12 @@ def test_discovery_route_serializes_paper_result_and_filters():
             "pdf_url": "https://arxiv.org/pdf/2401.00001v2", "updated_at": "2024-02-01T00:00:00Z",
         }}]},
     }
+    monkeypatch.setattr(
+        "src.routers.paper.PaperInsightRepository.get_summaries_by_arxiv_ids",
+        lambda _repository, _arxiv_ids: {},
+    )
     response = discover_papers(
-        opensearch, query="model", categories=["cs.AI"], date_from=date(2020, 1, 1),
+        object(), opensearch, query="model", categories=["cs.AI"], date_from=date(2020, 1, 1),
         date_to=date(2025, 1, 1), size=5, offset=10,
     )
     assert response.model_dump(by_alias=True)["from"] == 10
@@ -26,10 +30,20 @@ def test_discovery_route_serializes_paper_result_and_filters():
     assert response.papers[0].authors == ["A Author"]
 
 
-def test_discovery_route_returns_clear_503_when_opensearch_is_unavailable():
+def test_discovery_route_returns_clear_503_when_opensearch_is_unavailable(monkeypatch):
     opensearch = MagicMock()
     opensearch.search_paper_metadata.side_effect = ConnectionError("offline")
+    monkeypatch.setattr(
+        "src.routers.paper.PaperInsightRepository.get_summaries_by_arxiv_ids",
+        lambda _repository, _arxiv_ids: {},
+    )
     with pytest.raises(HTTPException) as error:
-        discover_papers(opensearch, query="paper")
+        discover_papers(
+            object(),
+            opensearch,
+            query="paper",
+            date_from=None,
+            date_to=None,
+        )
     assert error.value.status_code == 503
     assert "unavailable" in error.value.detail

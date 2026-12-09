@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from src.schema.api.paper_insights import (
     CodeRepositoryInsight,
     GeneratedPaperInsights,
+    HuggingFaceLink,
     PaperInsightsData,
 )
 
@@ -19,7 +20,14 @@ logger = logging.getLogger(__name__)
 
 _REPOSITORY_URL = re.compile(
     r"(?<![\w.-])(?:https?://)?(?:www\.)?"
-    r"(github\.com|huggingface\.co)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)"
+    r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)"
+    r"(?:/[^\s{}<>\"']*)?",
+    re.IGNORECASE,
+)
+_HUGGINGFACE_URL = re.compile(
+    r"(?<![\w.-])(?:https?://)?(?:www\.)?huggingface\.co/"
+    r"(?:(datasets|spaces)/)?([A-Za-z0-9][A-Za-z0-9_.-]*)/"
+    r"([A-Za-z0-9][A-Za-z0-9_.-]*)"
     r"(?:/[^\s{}<>\"']*)?",
     re.IGNORECASE,
 )
@@ -35,14 +43,13 @@ def extract_code_repositories(text: str) -> list[CodeRepositoryInsight]:
     """Find canonical GitHub/Hugging Face repository links in paper text."""
     found: dict[str, CodeRepositoryInsight] = {}
     for match in _REPOSITORY_URL.finditer(text):
-        host, owner, repo = match.groups()
+        owner, repo = match.groups()
         repo = repo.rstrip(".,;:!?)]}")
         repo = re.sub(r"\.git$", "", repo, flags=re.IGNORECASE)
         owner = owner.rstrip(".,;:!?)]}")
         if not owner or not repo or repo in {".", ".."}:
             continue
-        hostname = "github.com" if host.lower().startswith("github") else "huggingface.co"
-        url = f"https://{hostname}/{owner}/{repo}"
+        url = f"https://github.com/{owner}/{repo}"
         if url in found:
             continue
         context = text[max(0, match.start() - 100):match.end() + 40]
@@ -51,6 +58,31 @@ def extract_code_repositories(text: str) -> list[CodeRepositoryInsight]:
             owner=owner,
             repo=repo,
             is_official=bool(re.search(r"\bofficial\b", context, re.IGNORECASE)),
+        )
+    return list(found.values())
+
+
+def extract_huggingface_links(text: str) -> list[HuggingFaceLink]:
+    """Find canonical model, dataset, and Space links in paper text."""
+    found: dict[str, HuggingFaceLink] = {}
+    for match in _HUGGINGFACE_URL.finditer(text):
+        artifact_kind, owner, name = match.groups()
+        path_kind = (artifact_kind or "").lower()
+        artifact_type = {"datasets": "dataset", "spaces": "space"}.get(
+            path_kind, "model"
+        )
+        owner = owner.rstrip(".,;:!?)]}")
+        name = re.sub(r"\.git$", "", name.rstrip(".,;:!?)]}"), flags=re.IGNORECASE)
+        if not owner or not name or name in {".", ".."}:
+            continue
+        url = f"https://huggingface.co/{path_kind + '/' if path_kind else ''}{owner}/{name}"
+        found.setdefault(
+            url,
+            HuggingFaceLink(
+                url=url,
+                type=artifact_type,
+                id=f"{owner}/{name}",
+            ),
         )
     return list(found.values())
 
@@ -98,6 +130,7 @@ class PaperInsightsExtractor:
         section_text = self._format_sections(sections or [])
         source_text = "\n\n".join(part for part in (abstract, raw_text, section_text) if part)
         repositories = extract_code_repositories(source_text)
+        huggingface_links = extract_huggingface_links(source_text)
         if self.github_enrichment and repositories:
             repositories = await self._enrich_github_repositories(repositories)
 
@@ -109,6 +142,9 @@ class PaperInsightsExtractor:
             "parameters, datasets, or symbol definitions; use empty lists or null when evidence is absent. "
             "Keep the triage concise enough for a 30-second research decision. Extract benchmarks only "
             "from reported results tables when the source provides a task, dataset, metric, and score. "
+            "Return 3-6 canonical technical methods or architectures introduced or used by the paper. "
+            "For each benchmark, provide numeric_value when its score is numeric and set higher_is_better "
+            "to false for error, loss, latency, WER, or perplexity metrics; otherwise default it to true. "
             "Return the 3-5 most important equations when supported by the paper (at most five); otherwise "
             "return fewer. Explain equations and define symbols only when supported by the source.\n\n"
             f"TITLE:\n{title[:1000]}\n\nABSTRACT:\n{abstract[:6000]}\n\n"
@@ -146,6 +182,7 @@ class PaperInsightsExtractor:
         return PaperInsightsData(
             **generated.model_dump(),
             code_repositories=[repository.model_dump() for repository in repositories],
+            huggingface_links=[link.model_dump() for link in huggingface_links],
         )
 
     @staticmethod

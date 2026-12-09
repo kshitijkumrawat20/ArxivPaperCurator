@@ -1,6 +1,9 @@
 """Validated API and LLM contracts for structured paper intelligence."""
 
-from pydantic import BaseModel, Field, field_validator
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class PaperTriage(BaseModel):
@@ -36,6 +39,26 @@ class BenchmarkInsight(BaseModel):
     metric: str
     score: str
     baseline_score: str | None = None
+    numeric_value: float | None = None
+    higher_is_better: bool = True
+
+    @field_validator("higher_is_better", mode="before")
+    @classmethod
+    def normalize_higher_is_better(cls, value):
+        return True if value is None else value
+
+    @model_validator(mode="before")
+    @classmethod
+    def infer_lower_is_better_metrics(cls, value):
+        if not isinstance(value, dict):
+            return value
+        metric = str(value.get("metric") or "").casefold()
+        if any(
+            direction in metric
+            for direction in ("error", "loss", "latency", "wer", "perplexity")
+        ):
+            value = {**value, "higher_is_better": False}
+        return value
 
 
 class ReproducibilitySpecs(BaseModel):
@@ -67,10 +90,17 @@ class KeyEquation(BaseModel):
     symbols: list[EquationSymbol] = Field(default_factory=list)
 
 
+class HuggingFaceLink(BaseModel):
+    url: str
+    type: Literal["model", "dataset", "space"]
+    id: str
+
+
 class GeneratedPaperInsights(BaseModel):
     """Fields produced by the single structured LLM call."""
 
     triage: PaperTriage
+    methods: list[str] = Field(default_factory=list)
     benchmarks: list[BenchmarkInsight] = Field(default_factory=list)
     reproducibility_specs: ReproducibilitySpecs = Field(default_factory=ReproducibilitySpecs)
     key_equations: list[KeyEquation] = Field(default_factory=list, max_length=5)
@@ -80,7 +110,7 @@ class GeneratedPaperInsights(BaseModel):
     def normalize_missing_triage(cls, value):
         return {} if value is None else value
 
-    @field_validator("benchmarks", "key_equations", mode="before")
+    @field_validator("methods", "benchmarks", "key_equations", mode="before")
     @classmethod
     def normalize_missing_lists(cls, value):
         return [] if value is None else value
@@ -93,8 +123,9 @@ class GeneratedPaperInsights(BaseModel):
 
 class PaperInsightsData(GeneratedPaperInsights):
     code_repositories: list[CodeRepositoryInsight] = Field(default_factory=list)
+    huggingface_links: list[HuggingFaceLink] = Field(default_factory=list)
 
-    @field_validator("code_repositories", mode="before")
+    @field_validator("code_repositories", "huggingface_links", mode="before")
     @classmethod
     def normalize_missing_repositories(cls, value):
         return [] if value is None else value
@@ -104,3 +135,35 @@ class PaperInsightsResponse(PaperInsightsData):
     arxiv_id: str
     created_at: str | None = None
     updated_at: str | None = None
+
+
+class InsightSummary(BaseModel):
+    has_code: bool = False
+    top_repo: str | None = None
+    huggingface_count: int = 0
+    benchmarks_count: int = 0
+    tldr_problem: str | None = None
+    tasks: list[str] = Field(default_factory=list)
+    methods: list[str] = Field(default_factory=list)
+
+
+class TaskBenchmarkResult(BaseModel):
+    arxiv_id: str
+    title: str
+    published_date: datetime
+    metric: str
+    score: str
+    baseline_score: str | None = None
+    numeric_value: float | None = None
+    higher_is_better: bool = True
+
+
+class TaskBenchmarkGroup(BaseModel):
+    task: str
+    dataset: str
+    results: list[TaskBenchmarkResult] = Field(default_factory=list)
+
+
+class TasksSummaryResponse(BaseModel):
+    total_groups: int
+    groups: list[TaskBenchmarkGroup] = Field(default_factory=list)

@@ -4,8 +4,16 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import ValidationError
 
-from src.schema.api.paper_insights import GeneratedPaperInsights, PaperInsightsData
-from src.services.paper_insights import PaperInsightsExtractor, extract_code_repositories
+from src.schema.api.paper_insights import (
+    BenchmarkInsight,
+    GeneratedPaperInsights,
+    PaperInsightsData,
+)
+from src.services.paper_insights import (
+    PaperInsightsExtractor,
+    extract_code_repositories,
+    extract_huggingface_links,
+)
 
 
 def test_extract_code_repositories_canonicalizes_tex_links():
@@ -19,12 +27,30 @@ def test_extract_code_repositories_canonicalizes_tex_links():
 
     assert [repository.url for repository in repositories] == [
         "https://github.com/acme/transformer",
-        "https://huggingface.co/acme/model",
     ]
     assert repositories[0].is_official is True
-    assert repositories[1].owner == "acme"
-    assert repositories[1].repo == "model"
-    assert repositories[1].stars is None
+    assert repositories[0].stars is None
+
+    links = extract_huggingface_links(source)
+    assert [(link.type, link.id) for link in links] == [("model", "acme/model")]
+    assert links[0].url == "https://huggingface.co/acme/model"
+
+
+def test_extract_huggingface_links_canonicalizes_artifact_types_and_subpaths():
+    source = """
+    Model https://huggingface.co/acme/model/blob/main/config.json,
+    dataset huggingface.co/datasets/acme/corpus/viewer/default/train.
+    Space https://huggingface.co/spaces/acme/demo?duplicate=1
+    """
+
+    links = extract_huggingface_links(source)
+
+    assert [(link.type, link.id) for link in links] == [
+        ("model", "acme/model"),
+        ("dataset", "acme/corpus"),
+        ("space", "acme/demo"),
+    ]
+    assert links[1].url == "https://huggingface.co/datasets/acme/corpus"
 
 
 def generated_payload():
@@ -35,6 +61,7 @@ def generated_payload():
             "main_result": "Improves reported recall",
             "limitations": ["Requires index construction"],
         },
+        "methods": ["Sparse attention"],
         "benchmarks": [],
         "reproducibility_specs": {
             "model_parameters": None,
@@ -60,6 +87,7 @@ async def test_extractor_uses_and_validates_structured_output_schema():
 
     assert insights.triage.problem == "Long-context retrieval"
     assert insights.code_repositories[0].url == "https://github.com/acme/project"
+    assert insights.methods == ["Sparse attention"]
     assert llm_client.generate.call_args.kwargs["format"] == GeneratedPaperInsights.model_json_schema()
     assert PaperInsightsData.model_validate(insights.model_dump())
 
@@ -72,3 +100,17 @@ async def test_extractor_rejects_malformed_structured_output():
 
     with pytest.raises(ValidationError):
         await extractor.extract(title="A paper", abstract="An abstract")
+
+
+def test_benchmark_insight_infers_lower_is_better_direction_and_numeric_value():
+    benchmark = BenchmarkInsight(
+        task="Language modeling",
+        dataset="WikiText",
+        metric="Perplexity",
+        score="12.3",
+        numeric_value=12.3,
+        higher_is_better=None,
+    )
+
+    assert benchmark.numeric_value == 12.3
+    assert benchmark.higher_is_better is False

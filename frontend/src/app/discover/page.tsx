@@ -3,6 +3,7 @@
 import {
   ArrowDownWideNarrow,
   ArrowRight,
+  BarChart3,
   CalendarDays,
   ChevronDown,
   Code2,
@@ -19,13 +20,13 @@ import { PaperCardSkeleton } from "@/components/skeletons";
 import {
   ApiError,
   discover,
-  getPaperInsights,
   researchRadar,
   type PaperPreview,
   type ResearchRadarResponse,
 } from "@/lib/api";
 
 type ViewMode = "discover" | "radar";
+type FeedFilter = "all" | "code" | "benchmarks";
 const categoryOptions = ["cs.AI", "cs.LG", "cs.CL", "cs.CV", "stat.ML", "cs.CR"];
 const radarPresets = [
   { label: "AI agents", topics: ["LLM agents", "tool use", "agentic planning"] },
@@ -47,13 +48,15 @@ export default function DiscoverPage() {
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [hasCodeOnly, setHasCodeOnly] = useState(false);
-  const [insightBadges, setInsightBadges] = useState<
-    Record<string, { has_code: boolean; benchmarks_count: number }>
-  >({});
+  const [feedFilter, setFeedFilter] = useState<FeedFilter>("all");
+  const [selectedTask, setSelectedTask] = useState("");
+  const [selectedMethod, setSelectedMethod] = useState("");
 
   useEffect(() => {
-    const urlQuery = new URLSearchParams(window.location.search).get("q");
+    const searchParams = new URLSearchParams(window.location.search);
+    const urlQuery = searchParams.get("q");
+    setSelectedTask(searchParams.get("task") ?? "");
+    setSelectedMethod(searchParams.get("method") ?? "");
     if (urlQuery) {
       setQuery(urlQuery);
       void runDiscovery(urlQuery);
@@ -63,40 +66,6 @@ export default function DiscoverPage() {
     // Load the newest metadata papers once; requests are submitted again on filter changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (papers.length === 0) {
-      setInsightBadges({});
-      return;
-    }
-
-    const controller = new AbortController();
-    void Promise.all(
-      papers.map(async (paper) => {
-        try {
-          const insights = await getPaperInsights(paper.arxiv_id, controller.signal);
-          return [
-            paper.arxiv_id,
-            {
-              has_code: insights.code_repositories.length > 0,
-              benchmarks_count: insights.benchmarks.length,
-            },
-          ] as const;
-        } catch {
-          return [
-            paper.arxiv_id,
-            { has_code: false, benchmarks_count: 0 },
-          ] as const;
-        }
-      }),
-    ).then((results) => {
-      if (!controller.signal.aborted) {
-        setInsightBadges(Object.fromEntries(results));
-      }
-    });
-
-    return () => controller.abort();
-  }, [papers]);
 
   async function runDiscovery(searchQuery = query) {
     setMode("discover");
@@ -166,6 +135,34 @@ export default function DiscoverPage() {
     );
   }
 
+  function updateFilterParam(name: string, value: string) {
+    const url = new URL(window.location.href);
+    if (value) url.searchParams.set(name, value);
+    else url.searchParams.delete(name);
+    window.history.replaceState(window.history.state, "", url);
+  }
+
+  function selectTask(task: string) {
+    setSelectedTask(task);
+    setSelectedMethod("");
+    updateFilterParam("task", task);
+    updateFilterParam("method", "");
+  }
+
+  function selectMethod(method: string) {
+    setSelectedMethod(method);
+    setSelectedTask("");
+    updateFilterParam("method", method);
+    updateFilterParam("task", "");
+  }
+
+  function clearInsightFilter() {
+    setSelectedTask("");
+    setSelectedMethod("");
+    updateFilterParam("task", "");
+    updateFilterParam("method", "");
+  }
+
   function addTopic(topic = topicDraft) {
     const normalized = topic.trim().replace(/\s+/g, " ");
     if (!normalized || topics.some((item) => item.toLowerCase() === normalized.toLowerCase())) {
@@ -189,8 +186,39 @@ export default function DiscoverPage() {
   const title =
     mode === "radar" ? "Signals across your research frontier." : "Find the work behind your next idea.";
   const visiblePapers =
-    mode === "discover" && hasCodeOnly
-      ? papers.filter((paper) => insightBadges[paper.arxiv_id]?.has_code)
+    mode === "discover"
+      ? papers.filter((paper) => {
+          const insight = paper.insight_summary;
+          if (
+            feedFilter === "code" &&
+            !(insight?.has_code ?? paper.has_code ?? false)
+          ) {
+            return false;
+          }
+          if (
+            feedFilter === "benchmarks" &&
+            !((insight?.benchmarks_count ?? paper.benchmarks_count ?? 0) > 0)
+          ) {
+            return false;
+          }
+          if (
+            selectedTask &&
+            !insight?.tasks.some(
+              (task) => task.toLowerCase() === selectedTask.toLowerCase(),
+            )
+          ) {
+            return false;
+          }
+          if (
+            selectedMethod &&
+            !insight?.methods.some(
+              (method) => method.toLowerCase() === selectedMethod.toLowerCase(),
+            )
+          ) {
+            return false;
+          }
+          return true;
+        })
       : papers;
 
   return (
@@ -427,6 +455,53 @@ export default function DiscoverPage() {
       )}
 
       <section className="mx-auto mt-8 max-w-[1200px]">
+        {mode === "discover" && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Filter papers"
+              className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-1"
+            >
+              {(
+                [
+                  { id: "all", label: "All Papers", icon: Compass },
+                  { id: "code", label: "With Code", icon: Code2 },
+                  { id: "benchmarks", label: "With Benchmarks", icon: BarChart3 },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = feedFilter === tab.id;
+                return (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    key={tab.id}
+                    onClick={() => setFeedFilter(tab.id)}
+                    className={`focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-[10px] transition ${
+                      active
+                        ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                        : "text-zinc-500 hover:text-zinc-300"
+                    }`}
+                  >
+                    <Icon size={12} />
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+            {(selectedTask || selectedMethod) && (
+              <button
+                type="button"
+                onClick={clearInsightFilter}
+                className="focus-ring inline-flex items-center gap-1.5 rounded-full border border-indigo-300/15 bg-indigo-300/[0.05] px-2.5 py-1.5 text-[10px] text-indigo-100/80 transition hover:border-indigo-300/30"
+              >
+                {selectedTask ? `Task: ${selectedTask}` : `Method: ${selectedMethod}`}
+                <X size={11} />
+              </button>
+            )}
+          </div>
+        )}
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             {mode === "radar" ? (
@@ -443,33 +518,18 @@ export default function DiscoverPage() {
             </h2>
           </div>
           <div className="flex items-center gap-3">
-            {mode === "discover" && (
-              <button
-                type="button"
-                aria-pressed={hasCodeOnly}
-                onClick={() => setHasCodeOnly((value) => !value)}
-                className={`focus-ring inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] transition ${
-                  hasCodeOnly
-                    ? "border-indigo-300/25 bg-indigo-300/[0.08] text-indigo-100"
-                    : "border-zinc-800 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
-                }`}
-              >
-                <Code2 size={11} /> Has Code
-              </button>
-            )}
             <div className="flex items-center gap-1.5 font-mono text-[10px] text-zinc-600">
               <ArrowDownWideNarrow size={12} />
-              {hasCodeOnly && mode === "discover"
+              {visiblePapers.length < papers.length || selectedTask || selectedMethod
                 ? `${visiblePapers.length} of ${total}`
-                : `${total}`}{" "}
-              papers
+                : `${total}`} papers
             </div>
           </div>
         </div>
 
         {loading ? (
           <div
-            className="grid gap-3 md:grid-cols-2 xl:grid-cols-3"
+            className="space-y-3"
             aria-label="Loading papers"
             role="status"
           >
@@ -479,12 +539,13 @@ export default function DiscoverPage() {
             <span className="sr-only">Finding relevant research...</span>
           </div>
         ) : visiblePapers.length > 0 ? (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div className="space-y-3">
             {visiblePapers.map((paper, index) => (
               <PaperCard
                 key={paper.arxiv_id}
-                paper={{ ...paper, ...insightBadges[paper.arxiv_id] }}
+                paper={paper}
                 index={index}
+                onSelectMethod={selectMethod}
               />
             ))}
           </div>
@@ -495,13 +556,18 @@ export default function DiscoverPage() {
                 {mode === "radar" ? <Radar size={18} /> : <Search size={18} />}
               </div>
               <p className="text-sm text-zinc-400">
-                {hasCodeOnly && mode === "discover"
-                  ? "No papers with linked code found"
+                {mode === "discover" &&
+                (feedFilter === "code" ||
+                  feedFilter === "benchmarks" ||
+                  selectedTask ||
+                  selectedMethod)
+                  ? "No papers match these filters"
                   : "No papers found"}
               </p>
               <p className="mt-1 text-xs text-zinc-600">
-                {hasCodeOnly && mode === "discover"
-                  ? "Try another search or turn off the Has Code filter."
+                {mode === "discover" &&
+                (feedFilter !== "all" || selectedTask || selectedMethod)
+                  ? "Try another feed tab or clear the active task or method filter."
                   : "Try broader keywords or remove a category filter."}
               </p>
             </div>

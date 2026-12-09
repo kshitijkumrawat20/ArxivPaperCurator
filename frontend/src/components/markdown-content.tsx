@@ -125,3 +125,22 @@ export function MarkdownContent({
     </div>
   );
 }
+
+export function InlineMathContent({
+  children,
+  className = "",
+}: Readonly<{ children: string; className?: string }>) {
+  return (
+    <span className={className}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore" }]]}
+        components={{
+          p: ({ children: content }) => <>{content}</>,
+        }}
+      >
+        {children}
+      </ReactMarkdown>
+    </span>
+  );
+}

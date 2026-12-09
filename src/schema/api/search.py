@@ -1,6 +1,7 @@
 from datetime import date
 from typing import List, Optional
 from pydantic import BaseModel, Field
+from src.schema.api.paper_insights import InsightSummary
 
 class SearchRequest(BaseModel):
     """Request model for search queries."""
@@ -21,6 +22,7 @@ class MetadataDiscoveryHit(BaseModel):
     pdf_url: str
     source_url: str
     score: Optional[float] = None
+    insight_summary: InsightSummary | None = None
 
 
 class MetadataDiscoveryResponse(BaseModel):

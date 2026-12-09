@@ -3,6 +3,7 @@ from typing import List, Optional, Dict, Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field
+from src.schema.api.paper_insights import InsightSummary
 
 class ArxivPaper(BaseModel):
     """Schema for arXiv API response data."""
@@ -58,6 +59,7 @@ class PaperResponse(PaperBase):
     # Timestamps
     created_at: datetime
     updated_at: datetime
+    insight_summary: Optional[InsightSummary] = None
 
     class Config:
         from_attributes = True
