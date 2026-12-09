@@ -54,6 +54,7 @@ import {
 } from "@/lib/api";
 
 type StudioTab = "brief" | "ask" | "related";
+type WorkspaceTab = "benchmarks" | "equations" | "chat" | "reader";
 type ReaderMode = "reader" | "pdf";
 type PipelineState = "not-prepared" | "preparing" | "ready" | "error";
 
@@ -183,6 +184,9 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const [paperError, setPaperError] = useState<string | null>(null);
   const [readerMode, setReaderMode] = useState<ReaderMode>("reader");
   const [studioTab, setStudioTab] = useState<StudioTab>("brief");
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("reader");
+  const [abstractOpen, setAbstractOpen] = useState(false);
+  const [triageOpen, setTriageOpen] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [highlightedTarget, setHighlightedTarget] = useState<string | null>(null);
   const [evidenceNotice, setEvidenceNotice] = useState<string | null>(null);
@@ -622,6 +626,12 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
 
   useEffect(() => {
     const url = new URL(window.location.href);
+    const requestedTab = url.searchParams.get("tab");
+    if (["benchmarks", "equations", "chat", "reader"].includes(requestedTab ?? "")) {
+      setWorkspaceTab(requestedTab as WorkspaceTab);
+    } else if (!insightsLoading) {
+      setWorkspaceTab((insights?.benchmarks.length ?? 0) > 0 ? "benchmarks" : "chat");
+    }
     setDeepLinkToResults(
       url.hash === "#results" || url.searchParams.get("tab") === "benchmarks",
     );
@@ -630,13 +640,13 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   useEffect(() => {
     if (deepLinkToResults && paper && !insightsLoading) {
       document
-        .getElementById("results")
+        .getElementById("workspace-tabs")
         ?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, [deepLinkToResults, insightsLoading, paper]);
 
   return (
-    <div className="min-h-full bg-[#09090b]">
+    <div className="min-h-full bg-[#fafafa]">
       <div className="relative z-10 flex min-h-[62px] flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#09090b]/95 px-4 py-2.5 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <button
@@ -824,7 +834,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
 
           <section className="grid items-start gap-5 lg:grid-cols-12">
             <div className="min-w-0 space-y-5 lg:col-span-8">
-              <div>
+              <div className={triageOpen ? "" : "hidden"}>
                 {insightsLoading || insightsGenerating ? (
                   <PaperInsightsSkeleton />
                 ) : insights ? (
@@ -840,7 +850,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                 )}
               </div>
 
-              <section className="rounded-xl border border-zinc-800/80 bg-zinc-950/30 p-4 sm:p-5">
+              <section className="rounded-lg border border-zinc-200 bg-white p-4 sm:p-5">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <h2 className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500">
                     Abstract
@@ -849,9 +859,10 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                     {paper.abstract.length.toLocaleString()} chars
                   </span>
                 </div>
-                <p className="max-w-prose text-[12px] leading-[1.9] text-zinc-300 sm:text-[13px]">
+                <p className={`max-w-prose text-[12px] leading-[1.9] text-zinc-600 sm:text-[13px] ${abstractOpen ? "" : "line-clamp-3"}`}>
                   {paper.abstract}
                 </p>
+                <button type="button" onClick={() => setAbstractOpen((open) => !open)} className="focus-ring mt-2 text-[11px] font-medium text-blue-600">{abstractOpen ? "Show less ▴" : "Read full abstract ▾"}</button>
                 <div className="mt-4 flex flex-wrap gap-1.5 border-t border-zinc-800/70 pt-3">
                   {paper.categories.map((category) => (
                     <span
@@ -940,6 +951,17 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             </aside>
           </section>
 
+          <section id="workspace-tabs" className="sticky top-[62px] z-10 mt-6 border-y border-zinc-200 bg-white/95 py-2 backdrop-blur">
+            <div role="tablist" aria-label="Paper workspace" className="flex gap-1 overflow-x-auto">
+              {([
+                ["benchmarks", `Results & Benchmarks (${insights?.benchmarks.length ?? 0})`],
+                ["equations", `Equations & Symbols (${insights?.key_equations.length ?? 0})`],
+                ["chat", "Ask AI (RAG Chat)"], ["reader", "Full Paper Reader"],
+              ] as [WorkspaceTab, string][]).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={workspaceTab === id} onClick={() => { setWorkspaceTab(id); const url = new URL(window.location.href); url.searchParams.set("tab", id); window.history.replaceState(null, "", url); }} className={`focus-ring shrink-0 border-b-2 px-3 py-2 text-[11px] font-medium ${workspaceTab === id ? "border-cyan-600 text-cyan-700" : "border-transparent text-zinc-500"}`}>{label}</button>)}
+              <button type="button" onClick={() => setTriageOpen((open) => !open)} className="ml-auto shrink-0 px-2 text-[10px] text-zinc-500">{triageOpen ? "Collapse triage" : "Expand triage"}</button>
+            </div>
+          </section>
+
           {preparationError && (
             <div className="mt-6">
               <ErrorBanner
@@ -951,7 +973,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             </div>
           )}
 
-          <div className="mt-8 space-y-5">
+          <div className={`mt-5 ${workspaceTab === "benchmarks" ? "" : "hidden"}`}>
             <section
               id="results"
               className="scroll-mt-24 rounded-xl border border-zinc-800/80 bg-zinc-950/25 p-4 sm:p-5"
@@ -971,7 +993,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             </section>
             <section
               id="equations"
-              className="scroll-mt-24 rounded-xl border border-zinc-800/80 bg-zinc-950/25 p-4 sm:p-5"
+              className="hidden"
               aria-label="Key equations and symbol decoder"
             >
               {insightsLoading || insightsGenerating ? (
@@ -988,7 +1010,10 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             </section>
           </div>
 
-          <section id="workbench" className="mt-10">
+          <section id="workbench" className={`mt-5 ${workspaceTab === "equations" ? "" : "hidden"}`}>
+            {insightsLoading || insightsGenerating ? <div className="py-10 text-center text-xs text-zinc-500">Loading equations…</div> : <MathSymbolsPanel equations={insights?.key_equations ?? []} />}
+          </section>
+          <section id="workbench-title" className={`mt-5 ${workspaceTab === "chat" || workspaceTab === "reader" ? "" : "hidden"}`}>
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-indigo-200/60">
@@ -1004,7 +1029,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             </div>
           </section>
 
-          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(360px,0.8fr)]">
+          <div className={`grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(360px,0.8fr)] ${workspaceTab === "chat" || workspaceTab === "reader" ? "" : "hidden"}`}>
         <section
           ref={readerRef}
           aria-label="Paper reader"

@@ -17,6 +17,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { CuratorMark } from "@/components/brand-icons";
 import { SignInButton, SignUpButton, UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -248,11 +249,11 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             onClick={() => setMobileNavOpen(false)}
           >
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-400/20 bg-indigo-400/10 text-indigo-300">
-              <Sparkles size={18} />
+              <CuratorMark size={18} />
             </div>
             <div>
               <div className="text-[13px] font-semibold tracking-wide text-zinc-100">
-                ARXIV CURATOR
+                ArXivPaperCurator
               </div>
               <div className="mt-0.5 font-mono text-[10px] tracking-wider text-zinc-500">
                 RESEARCH, REFINED

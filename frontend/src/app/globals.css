@@ -6,12 +6,13 @@
 }
 
 :root {
-  color-scheme: dark;
-  --canvas: #09090b;
-  --surface: #111113;
-  --surface-raised: #18181b;
-  --muted: #a1a1aa;
-  --line: rgb(63 63 70 / 0.72);
+  color-scheme: light;
+  --canvas: #fafafa;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --muted: #71717a;
+  --line: #e4e4e7;
+  --hairline: #e4e4e7;
 }
 
 * {
@@ -26,10 +27,8 @@ html {
 body {
   min-height: 100vh;
   margin: 0;
-  background:
-    radial-gradient(ellipse at 68% -12%, rgb(79 70 229 / 0.11), transparent 34rem),
-    var(--canvas);
-  color: #f4f4f5;
+  background: var(--canvas);
+  color: #18181b;
   font-family: var(--font-sans);
   font-feature-settings: "ss01" on;
   -webkit-font-smoothing: antialiased;
@@ -47,22 +46,20 @@ button {
 }
 
 ::selection {
-  background: rgb(99 102 241 / 0.38);
-  color: white;
+  background: #a5f3fc;
+  color: #18181b;
 }
 
 .surface-card {
   border: 1px solid var(--line);
-  background: linear-gradient(145deg, rgb(24 24 27 / 0.92), rgb(17 17 19 / 0.94));
-  box-shadow: 0 18px 50px rgb(0 0 0 / 0.16);
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(24 24 27 / 0.04);
 }
 
 .skeleton-shimmer {
   background: linear-gradient(
     100deg,
-    rgb(39 39 42 / 0.72) 20%,
-    rgb(63 63 70 / 0.52) 38%,
-    rgb(39 39 42 / 0.72) 56%
+    #f4f4f5 20%, #e4e4e7 38%, #f4f4f5 56%
   );
   background-size: 220% 100%;
   animation: skeleton-shimmer 1.7s ease-in-out infinite;
@@ -81,19 +78,18 @@ button {
 }
 
 .subtle-grid {
-  background-image: linear-gradient(rgb(255 255 255 / 0.018) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(255 255 255 / 0.018) 1px, transparent 1px);
+  background-image: linear-gradient(rgb(8 145 178 / 0.05) 1px, transparent 1px), linear-gradient(90deg, rgb(8 145 178 / 0.05) 1px, transparent 1px);
   background-size: 30px 30px;
   mask-image: linear-gradient(to bottom, black, transparent 75%);
 }
 
 .scrollbar-thin {
-  scrollbar-color: #3f3f46 transparent;
+  scrollbar-color: #a1a1aa transparent;
   scrollbar-width: thin;
 }
 
 .focus-ring:focus-visible {
-  outline: 2px solid rgb(129 140 248 / 0.85);
+  outline: 2px solid #0891b2;
   outline-offset: 3px;
 }
 
@@ -112,6 +108,17 @@ button {
 .pulse-soft {
   animation: pulse-soft 1.8s ease-in-out infinite;
 }
+
+/* Transitional utility harmonisation: legacy dark utility classes remain readable
+   while individual screens migrate to the editorial tokens. */
+.bg-zinc-950, .bg-zinc-950\/70, .bg-\[\#09090b\]\/80, .bg-\[\#0c0c0e\]\/95 { background-color: #fff !important; }
+.bg-zinc-900, .bg-zinc-900\/60, .bg-zinc-900\/50, .bg-zinc-900\/70, .bg-zinc-900\/35, .bg-zinc-900\/90, .bg-zinc-900\/45, .bg-zinc-900\/55 { background-color: #fafafa !important; }
+.border-zinc-800, .border-zinc-800\/80, .border-zinc-800\/70, .border-zinc-800\/60, .border-zinc-800\/50, .border-zinc-700, .border-zinc-700\/80 { border-color: var(--hairline) !important; }
+.text-zinc-50, .text-zinc-100, .text-zinc-200, .text-zinc-300 { color: #18181b !important; }
+.text-zinc-400, .text-zinc-500, .text-zinc-600 { color: #52525b !important; }
+.text-indigo-300, .text-indigo-200, .text-indigo-100 { color: #0e7490 !important; }
+.bg-indigo-400, .bg-zinc-100 { background-color: #0891b2 !important; }
+.bg-zinc-100 { color: white !important; }
 
 @media (prefers-reduced-motion: reduce) {
   *,
