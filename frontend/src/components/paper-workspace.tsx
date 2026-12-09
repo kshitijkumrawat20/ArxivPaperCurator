@@ -24,6 +24,7 @@ import {
   InlineMathContent,
   MarkdownContent,
 } from "@/components/markdown-content";
+import { PaperThumbnail } from "@/components/paper-thumbnail";
 import { PaperCard } from "@/components/paper-card";
 import {
   BenchmarksPanel,
@@ -781,7 +782,9 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
             </time>
           </nav>
 
-          <header className="mb-6">
+          <header className="mb-6 grid items-start gap-6 sm:grid-cols-[144px_minmax(0,1fr)] xl:grid-cols-[180px_minmax(0,1fr)]">
+            <PaperThumbnail key={arxivId} arxivId={arxivId} title={paper.title} className="mx-auto w-32 sm:mx-0 sm:w-full" />
+            <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-cyan-300">
                 <BookOpen size={11} /> Research paper
@@ -823,6 +826,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                 )}
               </div>
             )}
+            </div>
           </header>
 
           <section className="grid items-start gap-5 lg:grid-cols-12">

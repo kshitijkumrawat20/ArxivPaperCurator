@@ -2,6 +2,10 @@ const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000"
 ).replace(/\/+$/, "");
 const API_PREFIX = "/api/v1";
+
+export function paperThumbnailUrl(arxivId: string): string {
+  return `${API_BASE_URL}${API_PREFIX}/papers/thumbnail?arxiv_id=${encodeURIComponent(arxivId)}`;
+}
 type ClerkTokenGetter = () => Promise<string | null>;
 
 let clerkTokenGetter: ClerkTokenGetter | null = null;

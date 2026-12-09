@@ -1,25 +1,81 @@
 "use client";
 
-import { ArrowUpRight, BarChart3, Code2, ExternalLink, FileText } from "lucide-react";
+import { ArrowUpRight, BarChart3, Code2 } from "lucide-react";
 import Link from "next/link";
 import type { PaperPreview } from "@/lib/api";
 import { SavedPaperButton } from "@/components/saved-paper-button";
 import { InlineMathContent } from "@/components/markdown-content";
 import { GitHubIcon, HuggingFaceIcon } from "@/components/brand-icons";
+import { PaperThumbnail } from "@/components/paper-thumbnail";
 
-function authorsOf(authors: PaperPreview["authors"]) { return !authors ? [] : Array.isArray(authors) ? authors : authors.split(/\s*,\s*/).filter(Boolean); }
-function dateOf(value?: string) { if (!value) return "Date unavailable"; const date = new Date(value); return Number.isNaN(date.valueOf()) ? value.slice(0, 10) : new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(date); }
-function repoLabel(url: string) { try { return new URL(url).pathname.replace(/^\/|\/$/g, ""); } catch { return url; } }
+function authorsOf(authors: PaperPreview["authors"]) {
+  return !authors ? [] : Array.isArray(authors) ? authors : authors.split(/\s*,\s*/).filter(Boolean);
+}
+function dateOf(value?: string) {
+  if (!value) return "Date unavailable";
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? value.slice(0, 10) : new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(date);
+}
+function repoLabel(url: string) {
+  try { return new URL(url).pathname.replace(/^\/|\/$/g, ""); } catch { return url; }
+}
+
+const taskColors = [
+  "border-orange-400/30 bg-orange-400/15 text-orange-200",
+  "border-fuchsia-400/30 bg-fuchsia-400/15 text-fuchsia-200",
+  "border-sky-400/30 bg-sky-400/15 text-sky-200",
+];
 
 export function PaperCard({ paper, index, onSelectMethod }: Readonly<{ paper: PaperPreview; index?: number; onSelectMethod?: (method: string) => void }>) {
-  const categories = paper.categories ?? []; const authors = authorsOf(paper.authors); const visibleAuthors = authors.slice(0, 4);
+  const authors = authorsOf(paper.authors);
   const summary = paper.insight_summary?.tldr_problem ?? paper.abstract_excerpt ?? paper.abstract ?? "No abstract available.";
-  const tasks = paper.insight_summary?.tasks ?? []; const methods = paper.insight_summary?.methods ?? []; const repo = paper.insight_summary?.has_code ? paper.insight_summary.top_repo : null;
-  const benchmarks = paper.insight_summary?.benchmarks_count ?? paper.benchmarks_count ?? 0; const href = `/papers/${encodeURIComponent(paper.arxiv_id)}`;
-  return <article className="surface-card group rounded-lg p-3 transition hover:border-zinc-700 sm:p-4"><div className="flex gap-4">
-    <div className="hidden h-32 w-24 shrink-0 flex-col justify-between border border-zinc-800 bg-gradient-to-br from-zinc-900 to-cyan-950 p-2 sm:flex"><span className="font-mono text-[9px] font-semibold text-cyan-300">{categories[0] ?? "cs.AI"}</span><div className="space-y-1"><span className="block h-px w-full bg-zinc-600"/><span className="block h-px w-4/5 bg-zinc-700"/><span className="block h-px w-3/5 bg-zinc-700"/></div><span className="font-mono text-[9px] text-zinc-400">{paper.published_date?.slice(0, 7) ?? "arXiv"}</span></div>
-    <div className="min-w-0 flex-1"><div className="mb-2 flex flex-wrap gap-x-2 font-mono text-[10px] text-zinc-400">{typeof index === "number" && <span>{String(index + 1).padStart(2, "0")}</span>}<span>arXiv:{paper.arxiv_id}</span><span>·</span><span>{dateOf(paper.published_date)}</span>{categories[0] && <><span>·</span><span>{categories[0]}</span></>}</div>
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_210px] md:gap-5"><div className="min-w-0"><h2 className="text-[15px] font-semibold leading-snug tracking-[-.02em] text-zinc-100 sm:text-base"><Link href={href} className="focus-ring rounded-sm transition hover:text-cyan-300"><InlineMathContent>{paper.title}</InlineMathContent></Link></h2><div className="mt-1.5 flex items-center gap-2 text-[10px] text-zinc-400"><FileText size={11} className="text-zinc-400"/><span className="line-clamp-1">{visibleAuthors.join(", ") || "Unknown authors"}{authors.length > 4 ? ` +${authors.length - 4} more` : ""}</span></div><p className="mt-2 line-clamp-2 text-[11px] leading-[1.65] text-zinc-400 sm:text-xs">{summary}</p>
-        {(tasks.length > 0 || methods.length > 0) && <div className="mt-3 flex flex-wrap gap-1.5">{tasks.slice(0, 4).map(task => <Link key={task} href={`/tasks?task=${encodeURIComponent(task)}`} className="focus-ring rounded-md border border-cyan-500/30 bg-cyan-500/15 px-2 py-1 text-[9px] text-cyan-300">{task}</Link>)}{methods.slice(0, 4).map(method => <button type="button" key={method} onClick={() => onSelectMethod?.(method)} disabled={!onSelectMethod} className="focus-ring rounded-md border border-violet-500/30 bg-violet-500/15 px-2 py-1 font-mono text-[9px] text-violet-300 disabled:cursor-default">{method}</button>)}</div>}</div>
-        <aside className="flex min-w-0 flex-col gap-2 border-t border-zinc-800 pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0">{repo && <a href={repo} target="_blank" rel="noreferrer" className="focus-ring inline-flex max-w-full items-center gap-1.5 self-start rounded-full border border-zinc-800 bg-zinc-950/60 px-2.5 py-1.5 text-[10px] text-zinc-400"><GitHubIcon size={12}/><span className="truncate">{repoLabel(repo)}</span><span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1 py-0.5 text-[8px] font-semibold text-emerald-300">Official</span><ExternalLink size={10}/></a>}{(paper.insight_summary?.huggingface_count ?? 0) > 0 && <span className="inline-flex items-center gap-1.5 self-start rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-1.5 text-[10px] text-amber-300"><HuggingFaceIcon size={13}/>{paper.insight_summary?.huggingface_count} artifacts</span>}{benchmarks > 0 && <Link href={`${href}?tab=benchmarks#workspace-tabs`} className="focus-ring inline-flex items-center gap-1.5 self-start rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-1.5 text-[10px] text-sky-300"><BarChart3 size={11}/>{benchmarks} results</Link>}<div className="mt-auto flex flex-wrap gap-1.5 pt-1"><Link href={href} className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-md bg-blue-600 px-2.5 text-[10px] font-medium text-white hover:bg-blue-700">Open <ArrowUpRight size={12}/></Link><Link href="/match" className="focus-ring inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 px-2 text-[10px] text-zinc-400"><Code2 size={12}/>Match</Link><SavedPaperButton arxivId={paper.arxiv_id} compact /></div></aside></div></div></div></article>;
+  const tasks = paper.insight_summary?.tasks ?? [];
+  const methods = paper.insight_summary?.methods ?? [];
+  const repo = paper.insight_summary?.top_repo;
+  const artifacts = paper.insight_summary?.huggingface_count ?? 0;
+  const benchmarks = paper.insight_summary?.benchmarks_count ?? paper.benchmarks_count ?? 0;
+  const href = `/papers/${encodeURIComponent(paper.arxiv_id)}`;
+
+  return (
+    <article className="surface-card rounded-lg p-4 transition hover:border-zinc-700 sm:p-5">
+      <div className="grid items-start gap-5 sm:grid-cols-[144px_minmax(0,1fr)] xl:grid-cols-[160px_minmax(0,1fr)_140px]">
+        <PaperThumbnail key={paper.arxiv_id} arxivId={paper.arxiv_id} title={paper.title} className="mx-auto w-32 sm:mx-0 sm:w-full" />
+        <div className="min-w-0">
+          <div className="mb-2 flex flex-wrap gap-x-2 font-mono text-[10px] text-zinc-400">
+            {typeof index === "number" && <span>{String(index + 1).padStart(2, "0")}</span>}
+            <span>arXiv:{paper.arxiv_id}</span>
+            {paper.categories?.[0] && <><span>·</span><span>{paper.categories[0]}</span></>}
+          </div>
+          <h2 className="font-serif text-xl font-semibold leading-tight text-zinc-100 lg:text-2xl">
+            <Link href={href} className="focus-ring rounded-sm hover:text-cyan-300"><InlineMathContent>{paper.title}</InlineMathContent></Link>
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+            {authors.slice(0, 3).join(", ") || "Unknown authors"}
+            {authors.length > 3 && `, +${authors.length - 3} authors`} · {dateOf(paper.published_date)}
+          </p>
+          <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-zinc-300">{summary}</p>
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {tasks.slice(0, 4).map((task, taskIndex) => (
+              <Link key={task} href={`/tasks?task=${encodeURIComponent(task)}`} className={`focus-ring rounded border px-2 py-1 font-mono text-[10px] ${taskColors[taskIndex % taskColors.length]}`}>{task}</Link>
+            ))}
+            {methods.slice(0, 5).map(method => onSelectMethod ? (
+              <button type="button" key={method} onClick={() => onSelectMethod(method)} className="focus-ring rounded border border-zinc-700 bg-zinc-800/50 px-2 py-1 font-mono text-[10px] text-zinc-200 hover:border-zinc-500">{method}</button>
+            ) : (
+              <Link key={method} href={`/discover?method=${encodeURIComponent(method)}`} className="focus-ring rounded border border-zinc-700 bg-zinc-800/50 px-2 py-1 font-mono text-[10px] text-zinc-200">{method}</Link>
+            ))}
+          </div>
+        </div>
+        <aside className="flex flex-wrap items-center gap-3 border-t border-zinc-800 pt-3 sm:col-span-2 xl:col-span-1 xl:flex-col xl:items-stretch xl:border-l xl:border-t-0 xl:pl-4 xl:pt-1">
+          {repo && <a href={repo} target="_blank" rel="noreferrer" title={repoLabel(repo)} className="focus-ring flex min-w-0 items-center gap-2 text-xs text-zinc-200 hover:text-cyan-300"><GitHubIcon size={18} className="shrink-0" /><span className="break-all">{repoLabel(repo)}</span></a>}
+          {artifacts > 0 && <Link href={href} className="focus-ring flex items-center gap-2 text-xs text-amber-200"><HuggingFaceIcon size={22} /><span><strong className="text-base">{artifacts}</strong> artifacts</span></Link>}
+          {benchmarks > 0 && <Link href={`${href}?tab=benchmarks`} className="focus-ring flex items-center gap-2 text-xs text-sky-200"><BarChart3 size={17} />{benchmarks} results</Link>}
+          <div className="flex flex-wrap items-center gap-2 xl:mt-3">
+            <Link href={href} className="focus-ring inline-flex items-center gap-1 text-xs font-medium text-cyan-300 hover:text-cyan-200">Open paper <ArrowUpRight size={13} /></Link>
+            <SavedPaperButton arxivId={paper.arxiv_id} compact />
+            <Link href="/match" aria-label="Match this research to a project" className="focus-ring rounded p-1 text-zinc-400 hover:text-zinc-200"><Code2 size={14} /></Link>
+          </div>
+        </aside>
+      </div>
+    </article>
+  );
 }

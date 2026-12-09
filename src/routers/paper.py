@@ -3,6 +3,8 @@ import asyncio
 from datetime import date
 
 from fastapi import APIRouter, Depends , HTTPException, Path, Query
+from fastapi.responses import FileResponse
+from src.services.paper_thumbnail import ARXIV_ID_PATTERN, get_thumbnail
 from sqlalchemy.orm import Session
 from src.dependencies import (
     ArxivDep, CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep,
@@ -59,6 +61,22 @@ from src.middleware import rate_limit
 
 router = APIRouter(prefix = "/papers", tags=["Papers"])
 _INSIGHT_GENERATION_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+@router.get("/thumbnail", dependencies=[Depends(rate_limit("paper"))])
+async def paper_thumbnail(
+    db: SessionDep,
+    arxiv: ArxivDep,
+    arxiv_id: str = Query(pattern=f"^{ARXIV_ID_PATTERN}$", max_length=80),
+) -> FileResponse:
+    """Render a known paper's first page without consuming an AI credit."""
+    if PaperRepository(db).get_by_arxiv_id(arxiv_id) is None:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    try:
+        preview = await get_thumbnail(arxiv_id, arxiv)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Paper preview is temporarily unavailable") from exc
+    return FileResponse(preview, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 def _paper_insights_response(arxiv_id: str, record) -> PaperInsightsResponse:
