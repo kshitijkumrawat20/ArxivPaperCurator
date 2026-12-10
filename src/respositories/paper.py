@@ -32,6 +32,11 @@ class PaperRepository:
         stmt = select(Paper).order_by(Paper.published_date.desc()).limit(limit).offset(offset)
         return self.session.scalars(stmt).all()
 
+    def get_recent_papers(self, limit: int = 30) -> List[Paper]:
+        """Return the most recently ingested papers for bounded index repair."""
+        stmt = select(Paper).order_by(Paper.created_at.desc()).limit(limit)
+        return list(self.session.scalars(stmt))
+
     def get_metadata_batch_after(self, arxiv_id: Optional[str], limit: int = 100) -> List[Paper]:
         """Read a bounded, stable keyset page without refetching records from arXiv."""
         stmt = select(Paper).order_by(Paper.arxiv_id.asc()).limit(limit)

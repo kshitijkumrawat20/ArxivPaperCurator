@@ -130,3 +130,41 @@ def test_bulk_chunk_indexing_uses_stable_ids_for_retry_safety():
     actions = bulk.call_args.args[1]
     assert result == {"success": 2, "failed": 0}
     assert [action["_id"] for action in actions] == ["2501.00001v1:0", "2501.00001v1:1"]
+
+
+def test_missing_chunk_sweep_indexes_only_recent_papers_with_zero_chunks():
+    chunk = SimpleNamespace(
+        text="missing paper chunk",
+        metadata=SimpleNamespace(
+            chunk_index=0,
+            word_count=3,
+            start_char=0,
+            end_char=20,
+            section_title=None,
+        ),
+    )
+    chunker = MagicMock()
+    chunker.chunk_paper.return_value = [chunk]
+    embeddings = AsyncMock()
+    embeddings.embed_passages.return_value = [[0.1, 0.2]]
+    opensearch = MagicMock()
+    opensearch.get_chunk_counts_by_arxiv_ids.return_value = {
+        "2501.00001": 2,
+        "2501.00002": 0,
+    }
+    opensearch.bulk_index_chunks.return_value = {"success": 1, "failed": 0}
+    service = HybridIndexingService(chunker, embeddings, opensearch)
+    recent_papers = [
+        {"arxiv_id": "2501.00001", "title": "Already indexed"},
+        {"arxiv_id": "2501.00002", "title": "Missing chunks"},
+    ]
+
+    result = asyncio.run(service.index_missing_papers(recent_papers))
+
+    assert result["papers_processed"] == 1
+    opensearch.get_chunk_counts_by_arxiv_ids.assert_called_once_with(
+        ["2501.00001", "2501.00002"], raise_errors=True
+    )
+    indexed = opensearch.bulk_index_chunks.call_args.args[0]
+    assert indexed[0]["chunk_data"]["arxiv_id"] == "2501.00002"
+    opensearch.delete_paper_chunks.assert_not_called()

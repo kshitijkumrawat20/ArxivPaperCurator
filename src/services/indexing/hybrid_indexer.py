@@ -168,6 +168,26 @@ class HybridIndexingService:
             f"{total_stats['total_chunks_indexed']} chunks indexed"
         )
         return total_stats
+
+    async def index_missing_papers(self, papers: List[Dict], limit: int = 30) -> Dict[str, int]:
+        """Index recent PostgreSQL papers that currently have no chunk documents."""
+        candidates = papers[:limit]
+        arxiv_ids = [paper.get("arxiv_id") for paper in candidates if paper.get("arxiv_id")]
+        chunk_counts = self.opensearch_client.get_chunk_counts_by_arxiv_ids(
+            arxiv_ids, raise_errors=True
+        )
+        missing_papers = [
+            paper
+            for paper in candidates
+            if paper.get("arxiv_id") and chunk_counts.get(paper["arxiv_id"], 0) == 0
+        ]
+        if missing_papers:
+            logger.info(
+                "Self-healing chunk index: retrying %s of %s recent papers with no indexed chunks",
+                len(missing_papers),
+                len(candidates),
+            )
+        return await self.index_papers_batch(missing_papers, replace_existing=False)
     
     async def reindex_paper(self,arxiv_id: str, paper_data: Dict) -> Dict[str,int]:
         """Reindex a single paper by deleting existing chunks and reindexing.

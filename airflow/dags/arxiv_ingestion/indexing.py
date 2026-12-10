@@ -10,29 +10,40 @@ from src.services.opensearch.factory import make_opensearch_client_fresh
 logger = logging.getLogger(__name__)
 
 
-async def _index_papers_with_chunks(papers):
+async def _index_papers_with_chunks(papers, recent_papers=None):
     """Async helper to index papers with chunking and embeddings."""
     indexing_service = make_hybrid_indexing_service()
 
-    papers_data = []
-    for paper in papers:
-        if hasattr(paper, "__dict__"):
-            paper_dict = {
-                "id": str(paper.id),
-                "arxiv_id": paper.arxiv_id,
-                "title": paper.title,
-                "authors": paper.authors,
-                "abstract": paper.abstract,
-                "categories": paper.categories,
-                "published_date": paper.published_date,
-                "raw_text": paper.raw_text,
-                "sections": paper.sections,
-            }
-        else:
-            paper_dict = paper
-        papers_data.append(paper_dict)
+    def serialize(paper):
+        if not hasattr(paper, "__dict__"):
+            return paper
+        return {
+            "id": str(paper.id),
+            "arxiv_id": paper.arxiv_id,
+            "title": paper.title,
+            "authors": paper.authors,
+            "abstract": paper.abstract,
+            "categories": paper.categories,
+            "published_date": paper.published_date,
+            "raw_text": paper.raw_text,
+            "sections": paper.sections,
+        }
 
-    stats = await indexing_service.index_papers_batch(papers=papers_data, replace_existing=True)
+    papers_data = [serialize(paper) for paper in papers]
+    recent_data = [serialize(paper) for paper in (recent_papers or [])]
+    stats = await indexing_service.index_papers_batch(
+        papers=papers_data, replace_existing=True
+    )
+    healing_stats = await indexing_service.index_missing_papers(recent_data, limit=30)
+    for key in (
+        "papers_processed",
+        "total_chunks_created",
+        "total_chunks_indexed",
+        "total_embeddings_generated",
+        "total_errors",
+    ):
+        stats[key] += healing_stats[key]
+    stats["self_heal_papers_processed"] = healing_stats["papers_processed"]
 
     return stats
 
@@ -57,6 +68,7 @@ def index_papers_hybrid(**context):
 
         with database.get_session() as session:
             from src.models.paper import Paper
+            from src.respositories.paper import PaperRepository
 
             if fetch_results is not None and "arxiv_ids" in fetch_results:
                 arxiv_ids = fetch_results.get("arxiv_ids", [])
@@ -69,13 +81,15 @@ def index_papers_hybrid(**context):
                 cutoff_date = datetime.now(timezone.utc) - timedelta(days=1)
                 papers = session.query(Paper).filter(Paper.created_at >= cutoff_date).all()
 
-            if not papers:
-                logger.info("No papers to index for hybrid search")
-                return {"papers_indexed": 0, "chunks_created": 0}
+            recent_papers = PaperRepository(session).get_recent_papers(limit=30)
 
-            logger.info(f"Indexing {len(papers)} papers for hybrid search")
+            logger.info(
+                "Indexing %s new papers and checking %s recent papers for missing chunks",
+                len(papers),
+                len(recent_papers),
+            )
 
-            stats = asyncio.run(_index_papers_with_chunks(papers))
+            stats = asyncio.run(_index_papers_with_chunks(papers, recent_papers))
 
             logger.info(
                 f"Hybrid indexing complete: {stats['papers_processed']} papers, "
@@ -103,21 +117,50 @@ def index_papers_metadata(**context):
         with database.get_session() as session:
             from src.respositories.paper import PaperRepository
 
-            papers = PaperRepository(session).get_by_arxiv_ids(arxiv_ids)
-            indexing = MetadataIndexingService(make_opensearch_client_fresh())
-            succeeded = failed = 0
-            for start in range(0, len(papers), indexing.batch_size):
-                batch = papers[start : start + indexing.batch_size]
-                result = indexing.index_batch(batch)
-                succeeded += result["success"]
-                failed += result["failed"]
-                if result["failed"]:
-                    logger.error(
-                        "Metadata indexing partially failed: %s succeeded, %s failed; retry or run bounded DB sync",
-                        succeeded,
-                        failed,
-                    )
-                    raise RuntimeError(f"Metadata indexing batch had {result['failed']} failed document(s)")
+            repository = PaperRepository(session)
+            fetched_papers = repository.get_by_arxiv_ids(arxiv_ids)
+            opensearch_client = make_opensearch_client_fresh()
+            indexing = MetadataIndexingService(opensearch_client)
+
+            def index_batches(papers):
+                succeeded = failed = 0
+                for start in range(0, len(papers), indexing.batch_size):
+                    batch = papers[start : start + indexing.batch_size]
+                    result = indexing.index_batch(batch)
+                    succeeded += result["success"]
+                    failed += result["failed"]
+                    if result["failed"]:
+                        logger.error(
+                            "Metadata indexing partially failed: %s succeeded, %s failed; retry or run bounded DB sync",
+                            succeeded,
+                            failed,
+                        )
+                        raise RuntimeError(
+                            f"Metadata indexing batch had {result['failed']} failed document(s)"
+                        )
+                return succeeded, failed
+
+            succeeded, failed = index_batches(fetched_papers)
+
+            # Scan PostgreSQL in stable keyset pages and only write IDs missing
+            # from OpenSearch, so old partial-ingestion gaps also self-heal.
+            last_arxiv_id = None
+            while True:
+                page = repository.get_metadata_batch_after(last_arxiv_id, limit=500)
+                if not page:
+                    break
+                indexed_ids = opensearch_client.get_indexed_metadata_arxiv_ids(
+                    [paper.arxiv_id for paper in page],
+                    raise_errors=True,
+                )
+                missing_papers = [
+                    paper for paper in page if paper.arxiv_id not in indexed_ids
+                ]
+                page_success, page_failed = index_batches(missing_papers)
+                succeeded += page_success
+                failed += page_failed
+                last_arxiv_id = page[-1].arxiv_id
+
             stats = {"papers_indexed": succeeded, "papers_failed": failed}
             if ti:
                 ti.xcom_push(key="metadata_index_stats", value=stats)

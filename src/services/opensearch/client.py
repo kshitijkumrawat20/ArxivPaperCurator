@@ -106,6 +106,36 @@ class OpenSearchClient:
         success, failed = helpers.bulk(self.client, actions, refresh=True, raise_on_error=False)
         return {"success": success, "failed": len(failed), "errors": failed}
 
+    def get_indexed_metadata_arxiv_ids(
+        self, arxiv_ids: List[str], raise_errors: bool = False
+    ) -> set[str]:
+        """Return which supplied arXiv IDs are present in the metadata index."""
+        requested_ids = list(dict.fromkeys(arxiv_ids))
+        if not requested_ids:
+            return set()
+        try:
+            if not self.client.indices.exists(index=self.metadata_index_name):
+                return set()
+            response = self.client.search(
+                index=self.metadata_index_name,
+                body={
+                    "size": 0,
+                    "query": {"terms": {"arxiv_id": requested_ids}},
+                    "aggs": {
+                        "indexed_papers": {
+                            "terms": {"field": "arxiv_id", "size": len(requested_ids)}
+                        }
+                    },
+                },
+            )
+            buckets = response.get("aggregations", {}).get("indexed_papers", {}).get("buckets", [])
+            return {str(bucket["key"]) for bucket in buckets}
+        except Exception as exc:
+            logger.error("Could not check metadata index coverage (%s)", type(exc).__name__)
+            if raise_errors:
+                raise
+            return set()
+
     def search_paper_metadata(self, body: Dict[str, Any]) -> Dict[str, Any]:
         """Search the paper-level metadata index using a prebuilt BM25 query."""
         return self.client.search(index=self.metadata_index_name, body=body)
@@ -487,3 +517,36 @@ class OpenSearchClient:
             if raise_errors:
                 raise
             return []
+
+    def get_chunk_counts_by_arxiv_ids(
+        self, arxiv_ids: List[str], raise_errors: bool = False
+    ) -> Dict[str, int]:
+        """Return chunk counts for a bounded set of paper IDs in one query."""
+        requested_ids = list(dict.fromkeys(arxiv_ids))
+        if not requested_ids:
+            return {}
+        counts = {arxiv_id: 0 for arxiv_id in requested_ids}
+        try:
+            if not self.client.indices.exists(index=self.index_name):
+                return counts
+            response = self.client.search(
+                index=self.index_name,
+                body={
+                    "size": 0,
+                    "query": {"terms": {"arxiv_id": requested_ids}},
+                    "aggs": {
+                        "chunks_by_paper": {
+                            "terms": {"field": "arxiv_id", "size": len(requested_ids)}
+                        }
+                    },
+                },
+            )
+            buckets = response.get("aggregations", {}).get("chunks_by_paper", {}).get("buckets", [])
+            for bucket in buckets:
+                counts[str(bucket["key"])] = int(bucket["doc_count"])
+            return counts
+        except Exception as exc:
+            logger.error("Could not check chunk index coverage (%s)", type(exc).__name__)
+            if raise_errors:
+                raise
+            return counts
