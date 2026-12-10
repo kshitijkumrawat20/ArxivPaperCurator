@@ -11,7 +11,7 @@ from src.dependencies import (
     PDFParserDep, SessionDep, SettingsDep,
 )
 from src.services.paper_insights import PaperInsightsExtractor
-from src.dependencies import consume_user_credit
+from src.dependencies import consume_user_credit, get_current_user
 from src.schema.api.ask import PaperAskRequest, PaperAskResponse
 from src.schema.api.deep_dive import PaperDeepDiveRequest, PaperDeepDiveResponse, PaperPreparationResponse
 from src.schema.api.project_match import ProjectMatchRequest, ProjectMatchResponse
@@ -114,7 +114,7 @@ def get_paper_insights(arxiv_id: str, db: SessionDep) -> PaperInsightsResponse:
 @router.post(
     "/{arxiv_id}/insights/generate",
     response_model=PaperInsightsResponse,
-    dependencies=[Depends(rate_limit("llm"))],
+    dependencies=[Depends(get_current_user), Depends(rate_limit("llm"))],
 )
 async def generate_paper_insights(
     arxiv_id: str,
@@ -233,7 +233,7 @@ def get_tasks_summary(db: SessionDep) -> TasksSummaryResponse:
 @router.post(
     "/match-project",
     response_model=ProjectMatchResponse,
-    dependencies=[Depends(rate_limit("llm"))],
+    dependencies=[Depends(get_current_user), Depends(rate_limit("llm"))],
 )
 def match_project_to_papers(
     request: ProjectMatchRequest,
@@ -272,7 +272,7 @@ def research_radar(
 @router.post(
     "/{arxiv_id}/prepare",
     response_model=PaperPreparationResponse,
-    dependencies=[Depends(rate_limit("paper")), Depends(consume_user_credit)],
+    dependencies=[Depends(get_current_user), Depends(rate_limit("paper")), Depends(consume_user_credit)],
 )
 async def prepare_paper(
     arxiv_id: str,
@@ -319,7 +319,7 @@ async def prepare_paper(
 @router.post(
     "/{arxiv_id}/deep-dive",
     response_model=PaperDeepDiveResponse,
-    dependencies=[Depends(rate_limit("paper")), Depends(consume_user_credit)],
+    dependencies=[Depends(get_current_user), Depends(rate_limit("paper")), Depends(consume_user_credit)],
 )
 async def paper_deep_dive(
     arxiv_id: str,
@@ -363,7 +363,7 @@ async def paper_deep_dive(
         raise HTTPException(status_code=503, detail={"code": "brief_persistence_unavailable", "message": str(exc)}) from exc
 
 
-@router.post("/{arxiv_id}/ask", response_model=PaperAskResponse)
+@router.post("/{arxiv_id}/ask", response_model=PaperAskResponse, dependencies=[Depends(get_current_user)])
 async def ask_about_paper(
     request: PaperAskRequest,
     arxiv_id: str,

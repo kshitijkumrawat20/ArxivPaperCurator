@@ -53,7 +53,7 @@ export function PaperCard({ paper, index, onSelectMethod }: Readonly<{ paper: Pa
             {authors.slice(0, 3).join(", ") || "Unknown authors"}
             {authors.length > 3 && `, +${authors.length - 3} authors`} · {dateOf(paper.published_date)}
           </p>
-          <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-zinc-300">{summary}</p>
+          <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-zinc-300">{summary}</p>
           <div className="mt-4 flex flex-wrap gap-1.5">
             {tasks.slice(0, 4).map((task, taskIndex) => (
               <Link key={task} href={`/tasks?task=${encodeURIComponent(task)}`} className={`focus-ring rounded border px-2 py-1 font-mono text-[10px] ${taskColors[taskIndex % taskColors.length]}`}>{task}</Link>

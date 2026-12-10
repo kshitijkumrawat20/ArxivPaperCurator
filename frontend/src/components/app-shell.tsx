@@ -53,6 +53,8 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   const pathname = usePathname();
   const router = useRouter();
   const { user, profile, loading: authLoading } = useAuth();
+  const canViewApiStatus =
+    user?.primaryEmailAddress?.emailAddress.trim().toLowerCase() === "kshitijk146@gmail.com";
   const { sessionId, isLoaded: sessionLoaded } = useClerkAuth();
   const isPaperWorkspace = pathname.startsWith("/papers/");
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -163,6 +165,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   const refreshHealth = useCallback(async (signal?: AbortSignal) => {
     try {
       const result = await getHealth(signal);
+      if (signal?.aborted) return;
       setHealth(result);
       setHealthError(null);
     } catch (error) {
@@ -174,6 +177,11 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   }, []);
 
   useEffect(() => {
+    if (!canViewApiStatus) {
+      setHealth(null);
+      setHealthError(null);
+      return;
+    }
     const controller = new AbortController();
     void refreshHealth(controller.signal);
     const interval = window.setInterval(() => {
@@ -183,7 +191,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
       controller.abort();
       window.clearInterval(interval);
     };
-  }, [refreshHealth]);
+  }, [canViewApiStatus, refreshHealth]);
 
   useEffect(() => {
     if (!paletteOpen) return;
@@ -412,6 +420,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               </div>
             </div>
             <div className="flex items-center gap-4">
+              {canViewApiStatus && (
               <button
                 type="button"
                 onClick={() => void refreshHealth()}
@@ -437,6 +446,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                 <Activity size={13} />
                 <span className="hidden sm:inline">API {backendLabel}</span>
               </button>
+              )}
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}

@@ -55,19 +55,23 @@ export default function DiscoverPage() {
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
     const urlQuery = searchParams.get("q");
+    const urlCategories = searchParams.getAll("category").filter(category => categoryOptions.includes(category));
+    const urlFilter = searchParams.get("filter");
+    setSelectedCategories(urlCategories);
+    setFeedFilter(urlFilter === "code" || urlFilter === "benchmarks" ? urlFilter : "all");
     setSelectedTask(searchParams.get("task") ?? "");
     setSelectedMethod(searchParams.get("method") ?? "");
     if (urlQuery) {
       setQuery(urlQuery);
-      void runDiscovery(urlQuery);
+      void runDiscovery(urlQuery, urlCategories);
     } else {
-      void runDiscovery("");
+      void runDiscovery("", urlCategories);
     }
     // Load the newest metadata papers once; requests are submitted again on filter changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function runDiscovery(searchQuery = query) {
+  async function runDiscovery(searchQuery = query, categories = selectedCategories) {
     setMode("discover");
     setLoading(true);
     setError(null);
@@ -75,7 +79,7 @@ export default function DiscoverPage() {
     try {
       const response = await discover({
         query: searchQuery.trim(),
-        categories: selectedCategories,
+        categories,
         size: 12,
         offset: 0,
       });

@@ -1,7 +1,7 @@
 "use client";
 
 import { Bookmark } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useClerk } from "@clerk/nextjs";
 import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 
@@ -9,7 +9,7 @@ export function SavedPaperButton({
   arxivId,
   compact = false,
 }: Readonly<{ arxivId: string; compact?: boolean }>) {
-  const router = useRouter();
+  const { openSignIn } = useClerk();
   const { user, savedPaperIds, savePaper, removeSavedPaper } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +17,7 @@ export function SavedPaperButton({
 
   async function toggleSaved() {
     if (!user) {
-      router.push("/login");
+      void openSignIn();
       return;
     }
     setLoading(true);

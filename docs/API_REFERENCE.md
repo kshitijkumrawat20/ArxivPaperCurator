@@ -304,7 +304,13 @@ Requires authentication; `project_id` must be a UUID. Deletes only a project own
 
 **Errors:** `401` missing/invalid token; `404` project not found for this user; `422` invalid UUID.
 
-Authenticated `POST /api/v1/papers/{arxiv_id}/prepare`, `POST /api/v1/papers/{arxiv_id}/deep-dive`, and `POST /api/v1/ask-agentic` consume one credit per successful dependency check, including requests that later fail during generation. When no credits remain they return `429` with a `Retry-After` header and a `detail` object containing `code: "daily_credits_exhausted"`, a message, and `credits_reset_at`. Requests without a token remain usable and do not consume credits.
+Authenticated `POST /api/v1/papers/{arxiv_id}/prepare`, `POST /api/v1/papers/{arxiv_id}/deep-dive`, and `POST /api/v1/ask-agentic` consume one credit per successful dependency check, including requests that later fail during generation. When no credits remain they return `429` with a `Retry-After` header and a `detail` object containing `code: "daily_credits_exhausted"`, a message, and `credits_reset_at`. Paper preparation and Deep Dive now require a valid Clerk token; missing tokens return `401` before credit handling. The separate `/ask-agentic` endpoint retains its existing unauthenticated-local behavior.
+
+## Public portal access
+
+The landing page, discovery, task leaderboards, paper details, cached insights, and thumbnails are publicly readable. `POST /papers/match-project`, `POST /papers/{arxiv_id}/ask`, and `POST /papers/{arxiv_id}/insights/generate` require a valid Clerk bearer token, as do paper preparation and Deep Dive. Saved-paper and saved-project routes retain their existing authentication and ownership checks.
+
+The Next.js `src/proxy.ts` initializes Clerk without a global login redirect. The Project Match layout checks authentication on the server; Save and paper AI actions prompt for sign-in in place. The landing page fetches six recent papers from `/papers/discover` and derives distinct task and result counts from `/papers/tasks/summary`. Unavailable data is shown as unavailable, not as a zero count.
 
 ## Environment variables
 

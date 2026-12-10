@@ -570,7 +570,7 @@ export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return request<HealthResponse>("/health", { signal });
 }
 
-export function discover(params: DiscoveryParams): Promise<DiscoveryResponse> {
+export function discover(params: DiscoveryParams, signal?: AbortSignal): Promise<DiscoveryResponse> {
   const query = new URLSearchParams();
   if (params.query !== undefined) query.set("query", params.query);
   params.categories?.forEach((category) => query.append("categories", category));
@@ -578,7 +578,7 @@ export function discover(params: DiscoveryParams): Promise<DiscoveryResponse> {
   if (params.date_to) query.set("date_to", params.date_to);
   if (params.size !== undefined) query.set("size", String(params.size));
   if (params.offset !== undefined) query.set("offset", String(params.offset));
-  return request<DiscoveryResponse>(`/papers/discover?${query.toString()}`);
+  return request<DiscoveryResponse>(`/papers/discover?${query.toString()}`, { signal });
 }
 
 export function matchProject(

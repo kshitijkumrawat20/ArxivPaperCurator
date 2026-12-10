@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from src.dependencies import get_db_session, get_opensearch_client, get_settings
+from src.dependencies import get_current_user, get_db_session, get_opensearch_client, get_settings
 from src.routers.paper import router
 from src.schema.api.paper_insights import (
     PaperInsightsData,
@@ -22,6 +22,7 @@ from src.schema.api.paper_insights import (
 async def test_get_paper_insights_returns_cached_data_and_defaults_null_fields():
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(user_id="test-user")
     app.dependency_overrides[get_db_session] = lambda: object()
     record = SimpleNamespace(
         triage={"problem": "A problem", "core_delta": "A delta", "main_result": "A result", "limitations": []},
@@ -58,6 +59,7 @@ async def test_get_paper_insights_returns_cached_data_and_defaults_null_fields()
 async def test_generate_paper_insights_returns_and_persists_structured_data():
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(user_id="test-user")
     app.dependency_overrides[get_db_session] = lambda: object()
     app.dependency_overrides[get_settings] = lambda: SimpleNamespace(
         selected_llm_model="test-model",
@@ -109,6 +111,7 @@ async def test_generate_paper_insights_returns_and_persists_structured_data():
 async def test_concurrent_generate_requests_share_one_generation():
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(user_id="test-user")
     app.dependency_overrides[get_db_session] = lambda: object()
     app.dependency_overrides[get_settings] = lambda: SimpleNamespace(
         selected_llm_model="test-model",
@@ -167,6 +170,7 @@ async def test_concurrent_generate_requests_share_one_generation():
 async def test_discover_response_uses_batch_insight_summaries():
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(user_id="test-user")
     app.dependency_overrides[get_db_session] = lambda: object()
     app.dependency_overrides[get_opensearch_client] = lambda: object()
     summary = InsightSummary(
@@ -216,6 +220,7 @@ async def test_discover_response_uses_batch_insight_summaries():
 async def test_tasks_summary_route_returns_grouped_benchmark_results():
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(user_id="test-user")
     app.dependency_overrides[get_db_session] = lambda: object()
     summary = TasksSummaryResponse(
         total_groups=1,

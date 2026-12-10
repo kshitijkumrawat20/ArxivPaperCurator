@@ -17,6 +17,8 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import Link from "next/link";
+import { SignInButton, useClerk } from "@clerk/nextjs";
+import { useAuth } from "@/components/auth-provider";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
@@ -177,6 +179,8 @@ function HighlightText({
 }
 
 export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
+  const { user } = useAuth();
+  const { openSignIn } = useClerk();
   const router = useRouter();
   const [paper, setPaper] = useState<PaperResponse | null>(null);
   const [paperLoading, setPaperLoading] = useState(true);
@@ -414,12 +418,14 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   }
 
   async function handlePrepare() {
+    if (!user) { void openSignIn(); return; }
     setPipelinePhase("preparing");
     await performPreparation();
     setPipelinePhase(null);
   }
 
   async function generateBrief() {
+    if (!user) { void openSignIn(); return; }
     chooseView("brief");
     setBriefError(null);
     if (pipelineState !== "ready") {
@@ -443,6 +449,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   }
 
   async function generateInsights() {
+    if (!user) { void openSignIn(); return; }
     setInsightsGenerating(true);
     setInsightsError(null);
     try {
@@ -457,6 +464,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   }
 
   async function submitQuestion(question = askInput) {
+    if (!user) { void openSignIn(); return; }
     const normalized = question.trim();
     if (!normalized || askLoading) return;
     const turnId = `ask-${Date.now()}`;
@@ -490,6 +498,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   }
 
   async function retryQuestion(turnId: string, question: string) {
+    if (!user) { void openSignIn(); return; }
     if (askLoading) return;
     setAskTurns((current) =>
       current.map((turn) =>
@@ -1491,7 +1500,14 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               </div>
             )}
 
-            {paper && workspaceTab === "chat" && (
+            {paper && workspaceTab === "chat" && !user && (
+              <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-6 text-center">
+                <p className="text-sm text-zinc-200">Sign in to ask this paper a question.</p>
+                <p className="mt-2 text-xs text-zinc-400">The paper, results, equations, and reader remain public.</p>
+                <SignInButton mode="modal"><button type="button" className="focus-ring mt-4 rounded-md border border-cyan-500/30 bg-cyan-500/15 px-4 py-2 text-xs text-cyan-300">Sign in to Ask AI</button></SignInButton>
+              </div>
+            )}
+            {paper && workspaceTab === "chat" && user && (
               <div className="flex flex-col">
                 <div className="mb-4 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-[10px] leading-relaxed text-zinc-400">
                   Answers are grounded only in retrieved chunks from{" "}
