@@ -954,12 +954,14 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
           </section>
 
           <nav id="workspace-tabs" aria-label="Paper views" className="mt-8 flex scroll-mt-20 flex-wrap items-center justify-between gap-3 border-t border-zinc-800 pt-4">
-            <div className="grid w-full grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-zinc-950/60 p-1 sm:flex sm:w-auto">
+            <div className="grid w-full grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-zinc-950/60 p-1 sm:grid-cols-3 lg:flex lg:w-auto lg:flex-wrap">
               {([
                 ["benchmarks", "Results", insights?.benchmarks.length],
                 ["equations", "Equations", insights?.key_equations.length],
                 ["chat", "Ask AI", undefined],
                 ["reader", "Paper reader", undefined],
+                ["brief", "Deep dive", undefined],
+                ["related", "Related papers", undefined],
               ] as [WorkspaceTab, string, number | undefined][]).map(([id, label, count]) => (
                 <button key={id} type="button" aria-pressed={workspaceTab === id} aria-controls="paper-view-content" onClick={() => chooseView(id)}
                   className={`focus-ring flex items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition ${workspaceTab === id ? "bg-zinc-800 text-cyan-300" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"}`}>
@@ -967,14 +969,6 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                 </button>
               ))}
             </div>
-            <label className="flex items-center gap-2 text-xs text-zinc-400">
-              More
-              <select aria-label="More paper tools" value={workspaceTab === "brief" || workspaceTab === "related" ? workspaceTab : ""} onChange={event => { if (event.target.value) chooseView(event.target.value as WorkspaceTab); }} className="focus-ring rounded-md border border-zinc-800 bg-zinc-900 px-2 py-2 text-xs text-zinc-200">
-                <option value="">Research tools</option>
-                <option value="brief">Deep dive</option>
-                <option value="related">Related papers</option>
-              </select>
-            </label>
           </nav>
           <div id="paper-view-content">
 

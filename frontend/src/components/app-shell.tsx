@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { CuratorMark } from "@/components/brand-icons";
-import { SignInButton, SignUpButton, UserButton } from "@clerk/nextjs";
+import { SignInButton, SignUpButton, UserButton, useAuth as useClerkAuth } from "@clerk/nextjs";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -47,11 +47,13 @@ type PaletteItem = {
 };
 
 const arxivIdPattern = /^\d{4}\.\d{4,5}(?:v\d+)?$/i;
+const SIDEBAR_IDLE_MS = 30_000;
 
 export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, profile, loading: authLoading } = useAuth();
+  const { sessionId, isLoaded: sessionLoaded } = useClerkAuth();
   const isPaperWorkspace = pathname.startsWith("/papers/");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
@@ -61,8 +63,60 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [activePaletteIndex, setActivePaletteIndex] = useState(0);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const sidebarToggleRef = useRef<HTMLButtonElement | null>(null);
+  const welcomedSessionRef = useRef<string | null>(null);
   const paletteInputRef = useRef<HTMLInputElement | null>(null);
+
+  const closeSidebar = useCallback(() => {
+    if (sidebarRef.current?.contains(document.activeElement)) {
+      sidebarToggleRef.current?.focus();
+    }
+    setSidebarOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!sessionLoaded) return;
+    if (!sessionId) {
+      welcomedSessionRef.current = null;
+      closeSidebar();
+      return;
+    }
+    if (pathname === "/" || pathname === "/login") return;
+    if (welcomedSessionRef.current === sessionId) return;
+    welcomedSessionRef.current = sessionId;
+    // Welcome once per sign-in in this tab; refreshing keeps the default closed.
+    const key = `curator:sidebar-welcomed:${sessionId}`;
+    try {
+      if (window.sessionStorage.getItem(key)) return;
+      window.sessionStorage.setItem(key, "1");
+    } catch {
+      // The in-memory guard still prevents reopening on every navigation.
+    }
+    setSidebarOpen(true);
+  }, [sessionLoaded, sessionId, pathname, closeSidebar]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    let timer: number;
+    const resetIdleTimer = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(closeSidebar, SIDEBAR_IDLE_MS);
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeSidebar();
+    };
+    const activityEvents = ["pointerdown", "pointermove", "keydown", "scroll", "focusin"] as const;
+    activityEvents.forEach(event => window.addEventListener(event, resetIdleTimer, { passive: true, capture: true }));
+    window.addEventListener("keydown", onEscape);
+    resetIdleTimer();
+    return () => {
+      window.clearTimeout(timer);
+      activityEvents.forEach(event => window.removeEventListener(event, resetIdleTimer, true));
+      window.removeEventListener("keydown", onEscape);
+    };
+  }, [sidebarOpen, closeSidebar]);
 
   const paletteItems = useMemo<PaletteItem[]>(() => {
     const value = searchValue.trim();
@@ -239,14 +293,19 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   return (
     <div className="min-h-screen">
         <aside
-          className={`fixed inset-y-0 left-0 z-30 flex w-[248px] flex-col border-r border-zinc-800 bg-[var(--shell)] px-4 py-5 backdrop-blur-xl transition-transform lg:translate-x-0 ${
-            mobileNavOpen ? "translate-x-0" : "-translate-x-full"
+          id="workspace-sidebar"
+          ref={sidebarRef}
+          aria-label="Workspace navigation"
+          aria-hidden={!sidebarOpen}
+          inert={!sidebarOpen}
+          className={`fixed inset-y-0 left-0 z-30 flex w-[248px] flex-col border-r border-zinc-800 bg-[var(--shell)] px-4 py-5 backdrop-blur-xl transition-transform duration-200 ${
+            sidebarOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
           <Link
             href={user ? "/discover" : "/"}
             className="focus-ring mb-9 flex items-center gap-3 rounded-xl px-2 py-1.5"
-            onClick={() => setMobileNavOpen(false)}
+            onClick={() => closeSidebar()}
           >
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-cyan-500/30 bg-cyan-500/15 text-indigo-300">
               <CuratorMark size={18} />
@@ -261,8 +320,9 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             </div>
           </Link>
 
-          <div className="mb-3 px-3 font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-zinc-400">
-            Workspace
+          <div className="mb-3 flex items-center justify-between px-3">
+            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-zinc-400">Workspace</span>
+            <button type="button" onClick={closeSidebar} aria-label="Close workspace sidebar" className="focus-ring rounded p-1 text-zinc-400 hover:text-zinc-100"><X size={16} /></button>
           </div>
           <nav className="space-y-1">
             {navigation.map(({ href, label, icon: Icon }) => {
@@ -273,7 +333,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                 <Link
                   key={href}
                   href={href}
-                  onClick={() => setMobileNavOpen(false)}
+                  onClick={() => closeSidebar()}
                   className={`focus-ring group flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] transition ${
                     active
                       ? "bg-zinc-800/70 text-zinc-50 shadow-inner shadow-white/[0.025]"
@@ -323,23 +383,26 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
           </div>
         </aside>
 
-        {mobileNavOpen && (
+        {sidebarOpen && (
           <button
             type="button"
             aria-label="Close navigation"
-            onClick={() => setMobileNavOpen(false)}
+            onClick={() => closeSidebar()}
             className="fixed inset-0 z-20 bg-black/60 lg:hidden"
           />
         )}
 
-        <div className="min-h-screen lg:pl-[248px]">
+        <div className={`min-h-screen transition-[padding] duration-200 ${sidebarOpen ? "lg:pl-[248px]" : ""}`}>
           <header className="sticky top-0 z-20 flex h-[62px] items-center justify-between border-b border-zinc-800 bg-[var(--shell)] px-5 backdrop-blur-xl sm:px-8">
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                aria-label="Open navigation"
-                onClick={() => setMobileNavOpen(true)}
-                className="focus-ring rounded-md p-1.5 text-zinc-400 hover:text-zinc-100 lg:hidden"
+                ref={sidebarToggleRef}
+                aria-label={sidebarOpen ? "Close workspace sidebar" : "Open workspace sidebar"}
+                aria-expanded={sidebarOpen}
+                aria-controls="workspace-sidebar"
+                onClick={() => setSidebarOpen(open => !open)}
+                className="focus-ring rounded-md p-1.5 text-zinc-400 hover:text-zinc-100"
               >
                 <Menu size={18} />
               </button>
