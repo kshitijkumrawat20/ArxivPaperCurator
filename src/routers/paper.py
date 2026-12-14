@@ -1,4 +1,5 @@
 import asyncio
+import re
 
 from datetime import date
 
@@ -16,7 +17,7 @@ from src.schema.api.ask import PaperAskRequest, PaperAskResponse
 from src.schema.api.deep_dive import PaperDeepDiveRequest, PaperDeepDiveResponse, PaperPreparationResponse
 from src.schema.api.project_match import ProjectMatchRequest, ProjectMatchResponse
 from src.schema.api.research_radar import ResearchRadarRequest, ResearchRadarResponse
-from src.schema.arxiv.paper import PaperResponse, PaperSearchResponse
+from src.schema.arxiv.paper import PaperIngestResponse, PaperResponse, PaperSearchResponse
 from src.schema.api.search import MetadataDiscoveryResponse
 from src.schema.api.paper_insights import (
     PaperInsightsData,
@@ -25,6 +26,8 @@ from src.schema.api.paper_insights import (
 )
 from src.respositories.paper import PaperRepository 
 from src.services.metadata_discovery import MetadataDiscoveryService
+from src.services.metadata_fetcher import make_metadata_fetcher
+from src.services.metadata_indexing import MetadataIndexingService
 from src.services.paper_scoped_rag import (
     PaperGenerationUnavailableError,
     PaperNotFoundError,
@@ -228,6 +231,106 @@ def discover_papers(
 def get_tasks_summary(db: SessionDep) -> TasksSummaryResponse:
     """Aggregate benchmark results by normalized task and dataset."""
     return PaperInsightRepository(db).get_tasks_summary()
+
+
+@router.post(
+    "/ingest/{arxiv_id}",
+    response_model=PaperIngestResponse,
+    dependencies=[Depends(rate_limit("paper"))],
+)
+async def ingest_paper_on_demand(
+    arxiv_id: str,
+    db: SessionDep,
+    arxiv: ArxivDep,
+    pdf_parser: PDFParserDep,
+    embeddings: EmbeddingsDep,
+    opensearch: OpenSearchDep,
+    settings: SettingsDep,
+) -> PaperIngestResponse:
+    """Fetch, persist, enrich, and index one arXiv paper on demand."""
+    if not re.fullmatch(r"\d{4}\.\d{4,5}(?:v[1-9]\d*)?", arxiv_id):
+        raise HTTPException(status_code=422, detail="Invalid arXiv ID format")
+
+    repository = PaperRepository(db)
+    existing = repository.get_by_arxiv_id_family(arxiv_id)
+    if existing is not None:
+        base_id = re.sub(r"v\d+$", "", arxiv_id, flags=re.IGNORECASE)
+        chunk_ids = [arxiv_id, existing.arxiv_id, base_id]
+        has_chunks = any(
+            bool(opensearch.get_chunks_by_paper(candidate, limit=1, raise_errors=True))
+            for candidate in dict.fromkeys(chunk_ids)
+        )
+        if has_chunks:
+            summary = PaperInsightRepository(db).get_summaries_by_arxiv_ids(
+                [existing.arxiv_id]
+            ).get(existing.arxiv_id)
+            response = PaperResponse.model_validate(existing).model_copy(
+                update={"insight_summary": summary}
+            )
+            return PaperIngestResponse(status="already_indexed", **response.model_dump())
+
+    fetcher = make_metadata_fetcher(arxiv, pdf_parser, settings=settings)
+    try:
+        results = await fetcher.fetch_and_process_papers(
+            max_results=1,
+            process_pdfs=True,
+            store_to_db=True,
+            db_session=db,
+            id_list=[arxiv_id],
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "arxiv_ingestion_failed", "message": str(exc)},
+        ) from exc
+
+    stored = repository.get_by_arxiv_id_family(arxiv_id)
+    if stored is None:
+        raise HTTPException(status_code=404, detail="Paper was not returned by arXiv")
+
+    chunker = TextChunker(
+        chunk_size=settings.chunking.chunk_size,
+        overlap_size=settings.chunking.overlap_size,
+        min_chunk_size=settings.chunking.min_chunk_size,
+    )
+    indexer = HybridIndexingService(chunker, embeddings, opensearch)
+    paper_data = {
+        "id": str(stored.id),
+        "arxiv_id": stored.arxiv_id,
+        "title": stored.title,
+        "authors": stored.authors,
+        "abstract": stored.abstract,
+        "categories": stored.categories,
+        "published_date": stored.published_date,
+        "raw_text": stored.raw_text,
+        "sections": stored.sections,
+    }
+    try:
+        indexing = await indexer.index_paper(paper_data)
+        metadata_indexed = MetadataIndexingService(opensearch).index_paper(stored)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "paper_indexing_failed", "message": str(exc)},
+        ) from exc
+    if indexing["chunks_indexed"] == 0 and not stored.raw_text:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "paper_not_indexed", "message": "No chunks were indexed for the paper"},
+        )
+    if not metadata_indexed:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "paper_metadata_not_indexed", "message": "Paper metadata was not indexed"},
+        )
+
+    summary = PaperInsightRepository(db).get_summaries_by_arxiv_ids(
+        [stored.arxiv_id]
+    ).get(stored.arxiv_id)
+    response = PaperResponse.model_validate(stored).model_copy(
+        update={"insight_summary": summary}
+    )
+    return PaperIngestResponse(status="ingested", **response.model_dump())
 
 
 @router.post(

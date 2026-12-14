@@ -66,6 +66,22 @@ def test_embed_passages_caps_sub_batches_at_32():
     assert len(embeddings) == len(texts)
 
 
+def test_embed_passages_sanitizes_empty_and_truncates_oversized_text():
+    client = JinaEmbeddingsClient("test-key", min_interval_seconds=0)
+    sent_batches = []
+
+    async def fake_post(_url, *, json, **_kwargs):
+        sent_batches.append(json["input"])
+        return response(200, embedding_count=len(json["input"]))
+
+    client.client.post = AsyncMock(side_effect=fake_post)
+    oversized = "x" * 24001
+
+    asyncio.run(client.embed_passages([" \t\n", oversized]))
+
+    assert sent_batches == [[" ", "x" * 24000]]
+
+
 def test_transient_server_errors_use_exponential_backoff_for_four_retries():
     client = JinaEmbeddingsClient("test-key", min_interval_seconds=0)
     client.client.post = AsyncMock(

@@ -12,6 +12,15 @@ logger = logging.getLogger(__name__)
 RETRYABLE_STATUSES = {429, 502, 503, 504}
 RETRY_BACKOFF_SECONDS = (3.0, 6.0, 12.0, 24.0)
 MAX_PASSAGE_BATCH_SIZE = 32
+MAX_INPUT_CHARS = 24000
+
+
+def _sanitize_input(text: str) -> str:
+    """Keep inputs non-empty and below Jina's per-input token limit."""
+    sanitized = text if isinstance(text, str) else str(text)
+    if not sanitized.strip():
+        return " "
+    return sanitized[:MAX_INPUT_CHARS]
 
 
 class JinaEmbeddingsClient:
@@ -60,7 +69,7 @@ class JinaEmbeddingsClient:
         effective_batch_size = min(batch_size, MAX_PASSAGE_BATCH_SIZE)
 
         for i in range(0, len(texts), effective_batch_size):
-            batch = texts[i : i + effective_batch_size]
+            batch = [_sanitize_input(text) for text in texts[i : i + effective_batch_size]]
             request_data = JinaEmbeddingRequest(
                 model="jina-embeddings-v3", task="retrieval.passage", dimensions=1024, input=batch
             )
@@ -93,7 +102,12 @@ class JinaEmbeddingsClient:
         :param query: Query text to embed
         :returns: Embedding vector for the query
         """
-        request_data = JinaEmbeddingRequest(model="jina-embeddings-v3", task="retrieval.query", dimensions=1024, input=[query])
+        request_data = JinaEmbeddingRequest(
+            model="jina-embeddings-v3",
+            task="retrieval.query",
+            dimensions=1024,
+            input=[_sanitize_input(query)],
+        )
 
         try:
             response = await self._post_with_retry(json=request_data.model_dump())

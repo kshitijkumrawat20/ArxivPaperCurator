@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -68,3 +68,7 @@ class PaperResponse(PaperBase):
 class PaperSearchResponse(BaseModel):
     papers: List[PaperResponse]
     total: int
+
+
+class PaperIngestResponse(PaperResponse):
+    status: Literal["already_indexed", "ingested"]

@@ -15,11 +15,13 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { PaperCard } from "@/components/paper-card";
 import { PaperCardSkeleton } from "@/components/skeletons";
 import {
   ApiError,
   discover,
+  ingestPaper,
   researchRadar,
   type PaperPreview,
   type ResearchRadarResponse,
@@ -35,6 +37,7 @@ const radarPresets = [
 ];
 
 export default function DiscoverPage() {
+  const router = useRouter();
   const [mode, setMode] = useState<ViewMode>("discover");
   const [query, setQuery] = useState("");
   const [topics, setTopics] = useState<string[]>([]);
@@ -51,6 +54,7 @@ export default function DiscoverPage() {
   const [feedFilter, setFeedFilter] = useState<FeedFilter>("all");
   const [selectedTask, setSelectedTask] = useState("");
   const [selectedMethod, setSelectedMethod] = useState("");
+  const [ingestingArxivId, setIngestingArxivId] = useState<string | null>(null);
 
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
@@ -187,8 +191,30 @@ export default function DiscoverPage() {
     setError(null);
   }
 
+  async function ingestArxivPaper(arxivId: string) {
+    setIngestingArxivId(arxivId);
+    setError(null);
+    try {
+      await ingestPaper(arxivId);
+      router.push(`/papers/${encodeURIComponent(arxivId)}`);
+    } catch (requestError) {
+      setError(
+        requestError instanceof ApiError
+          ? requestError.message
+          : "Could not fetch and index this arXiv paper.",
+      );
+    } finally {
+      setIngestingArxivId(null);
+    }
+  }
+
   const title =
     mode === "radar" ? "Signals across your research frontier." : "Find the work behind your next idea.";
+  const arxivIdQuery =
+    mode === "discover" &&
+    /^\d{4}\.\d{4,5}(v\d+)?$/.test(query.trim())
+      ? query.trim()
+      : null;
   const visiblePapers =
     mode === "discover"
       ? papers.filter((paper) => {
@@ -574,6 +600,23 @@ export default function DiscoverPage() {
                   ? "Try another feed tab or clear the active task or method filter."
                   : "Try broader keywords or remove a category filter."}
               </p>
+              {arxivIdQuery && visiblePapers.length === 0 && (
+                <button
+                  type="button"
+                  disabled={ingestingArxivId !== null}
+                  onClick={() => void ingestArxivPaper(arxivIdQuery)}
+                  className="focus-ring mt-4 inline-flex items-center gap-2 rounded-lg border border-indigo-300/20 bg-indigo-300/[0.07] px-3 py-2 text-xs font-medium text-indigo-100 transition hover:border-indigo-300/35 hover:bg-indigo-300/[0.11] disabled:cursor-wait disabled:opacity-60"
+                >
+                  {ingestingArxivId === arxivIdQuery ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : (
+                    <ArrowRight size={13} />
+                  )}
+                  {ingestingArxivId === arxivIdQuery
+                    ? "Fetching & indexing..."
+                    : `Fetch & Index arXiv:${arxivIdQuery}`}
+                </button>
+              )}
             </div>
           )
         )}

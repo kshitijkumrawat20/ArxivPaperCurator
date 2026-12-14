@@ -20,6 +20,20 @@ export function getTasksSummary(
   return request<TasksSummaryResponse>("/papers/tasks/summary", { signal });
 }
 
+export interface PaperIngestResponse extends PaperResponse {
+  status: "already_indexed" | "ingested";
+}
+
+export function ingestPaper(
+  arxivId: string,
+  signal?: AbortSignal,
+): Promise<PaperIngestResponse> {
+  return request<PaperIngestResponse>(
+    `/papers/ingest/${encodeURIComponent(arxivId)}`,
+    { method: "POST", signal },
+  );
+}
+
 export function getPaperInsights(
   id: string,
   signal?: AbortSignal,

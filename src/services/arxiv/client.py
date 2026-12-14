@@ -292,6 +292,7 @@ class ArxivClient:
         from_date: Optional[str] = None,
         to_date: Optional[str] = None,
         categories: Optional[List[str]] = None,
+        id_list: Optional[List[str]] = None,
     ) -> List[ArxivPaper]: 
         """
         Fetch papers from arXiv for the requested categories or configured defaults.
@@ -312,30 +313,45 @@ class ArxivClient:
         if max_results is None: 
             max_results = self.max_results
         
-        selected_categories = categories if categories is not None else self.search_categories
-        selected_categories = list(dict.fromkeys(category.strip() for category in selected_categories if category.strip()))
-        if not selected_categories:
-            raise ValueError("At least one arXiv category must be configured or provided")
+        normalized_id_list = [
+            self.clean_arxiv_id(arxiv_id)
+            for arxiv_id in (id_list or [])
+            if arxiv_id and arxiv_id.strip()
+        ]
+        normalized_id_list = list(dict.fromkeys(normalized_id_list))
 
-        # A single category retains the legacy query shape; multiple categories use arXiv's OR syntax.
-        category_query = " OR ".join(f"cat:{category}" for category in selected_categories)
-        search_query = category_query if len(selected_categories) == 1 else f"({category_query})"
+        if normalized_id_list:
+            selected_categories = []
+            search_query = None
+        else:
+            selected_categories = categories if categories is not None else self.search_categories
+            selected_categories = list(dict.fromkeys(category.strip() for category in selected_categories if category.strip()))
+            if not selected_categories:
+                raise ValueError("At least one arXiv category must be configured or provided")
 
-        # add date filters if provided 
-        if from_date or to_date: 
-            # convert dates to arxiv format YYYYMMDDHHMM - use 0000 for start of the day and 2359 for end of the day
-            date_from = f"{from_date}0000" if from_date else "*"
-            date_to = f"{to_date}2359" if to_date else "*"
-            # use the correct arxiv API syntax with + symbols 
-            search_query += f" AND submittedDate:[{date_from} TO {date_to}]"
+            # A single category retains the legacy query shape; multiple categories use arXiv's OR syntax.
+            category_query = " OR ".join(f"cat:{category}" for category in selected_categories)
+            search_query = category_query if len(selected_categories) == 1 else f"({category_query})"
 
-        params = {
-            "search_query": search_query,
-            "start": start,
-            "max_results": min(max_results, 2000),
-            "sortBy": sort_by,
-            "sortOrder": sort_order
-        }
+            # add date filters if provided
+            if from_date or to_date:
+                date_from = f"{from_date}0000" if from_date else "*"
+                date_to = f"{to_date}2359" if to_date else "*"
+                search_query += f" AND submittedDate:[{date_from} TO {date_to}]"
+
+        if normalized_id_list:
+            params = {
+                "id_list": ",".join(normalized_id_list),
+                "max_results": min(max_results or len(normalized_id_list), 2000),
+            }
+        else:
+            params = {
+                "search_query": search_query,
+                "start": start,
+                "max_results": min(max_results, 2000),
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+            }
 
         safe = ":+[]()" # preserve arXiv query operators and multi-category grouping
         url = f"{self.base_url}?{urlencode(params,quote_via=quote, safe=safe)}"

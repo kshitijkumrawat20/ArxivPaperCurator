@@ -1,9 +1,10 @@
 #CRUD/upsert on Paper.
 
+import re
 from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
 from src.models.paper import Paper
 from src.schema.arxiv.paper import PaperCreate
@@ -23,6 +24,18 @@ class PaperRepository:
     def get_by_arxiv_id(self, arxiv_id: str) -> Optional[Paper]:
         stmt = select(Paper).where(Paper.arxiv_id == arxiv_id)
         return self.session.scalar(stmt) # what scaler does is it returns the first result of the query or None if no result is found. It is used here to fetch a single Paper object based on the provided arxiv_id.
+
+    def get_by_arxiv_id_family(self, arxiv_id: str) -> Optional[Paper]:
+        """Find an exact ID or any version variant sharing the normalized base ID."""
+        base = arxiv_id.strip()
+        base = re.sub(r"v\d+$", "", base, flags=re.IGNORECASE)
+        stmt = (
+            select(Paper)
+            .where(or_(Paper.arxiv_id == arxiv_id, Paper.arxiv_id == base, Paper.arxiv_id.like(f"{base}v%")))
+            .order_by(Paper.updated_at.desc())
+            .limit(1)
+        )
+        return self.session.scalar(stmt)
 
     def get_by_id(self, paper_id: UUID) -> Optional[Paper]:
         stmt = select(Paper).where(Paper.id == paper_id)

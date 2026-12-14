@@ -54,6 +54,8 @@ class MetadataFetcher:
         db_session: Optional[Session] = None,
         categories: Optional[List[str]] = None,
         start: int = 0,
+        id_list: Optional[List[str]] = None,
+        generate_insights: bool = True,
         # index_to_opensearch: bool = False,
     ) -> Dict[str, Any]:
         """
@@ -67,6 +69,7 @@ class MetadataFetcher:
         :param process_pdfs: Whether to download and parse PDFs
         :param store_to_db: Whether to store results in database
         :param db_session: Database session (required if store_to_db=True)
+        :param generate_insights: Whether to run optional LLM-based enrichment
         :type max_results: Optional[int]
         :type from_date: Optional[str]
         :type to_date: Optional[str]
@@ -105,6 +108,7 @@ class MetadataFetcher:
                 sort_by="submittedDate",
                 sort_order="descending",
                 categories=categories,
+                id_list=id_list,
             )
 
             results["papers_fetched"] = len(papers)
@@ -152,7 +156,7 @@ class MetadataFetcher:
                 logger.info("Step 3: Storing papers to database...")
                 stored_count = self._store_papers_to_db(papers, pdf_results.get("parsed_papers", {}), db_session)
                 results["papers_stored"] = stored_count
-                if self.insights_extractor is not None:
+                if generate_insights and self.insights_extractor is not None:
                     insight_counts = await self._enrich_papers(
                         papers,
                         pdf_results.get("parsed_papers", {}),
