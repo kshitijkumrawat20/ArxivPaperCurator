@@ -3,6 +3,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
+import pytest
+from src.services.embeddings import jina_client as module
 
 from src.services.embeddings.jina_client import JinaEmbeddingsClient
 
@@ -131,3 +133,89 @@ def test_embedding_calls_are_spaced_by_configured_minimum_interval():
         asyncio.run(embed_twice())
 
     sleep.assert_awaited_once_with(1.3)
+
+
+@pytest.fixture(autouse=True)
+def reset_quota_circuit(monkeypatch):
+    monkeypatch.setattr(module, "_cloud_quota_exhausted", False)
+    monkeypatch.setattr(module, "_consecutive_exhausted_429", 0)
+
+
+def test_primary_success():
+    client = JinaEmbeddingsClient("cloud", min_interval_seconds=0)
+    client.client.post = AsyncMock(return_value=response(200))
+    assert asyncio.run(client.embed_query("query")) == [0.0]
+    call = client.client.post.call_args
+    assert call.args == ("https://api.jina.ai/v1/embeddings",)
+    assert call.kwargs["headers"]["Authorization"] == "Bearer cloud"
+
+
+@pytest.mark.parametrize("status", [401, 402, 403])
+def test_auth_and_quota_failover(status):
+    client = JinaEmbeddingsClient("cloud", min_interval_seconds=0, fallback_api_key="space")
+    client.client.post = AsyncMock(side_effect=[response(status), response(200)])
+    assert asyncio.run(client.embed_query("query")) == [0.0]
+    primary, fallback = client.client.post.call_args_list
+    assert fallback.args == (client.fallback_embed_url,)
+    assert fallback.kwargs["json"] == primary.kwargs["json"] == {
+        "model": "jina-embeddings-v3", "input": ["query"], "task": "retrieval.query", "dimensions": 1024,
+    }
+    assert fallback.kwargs["headers"] == {"X-API-Key": "space"}
+    assert fallback.kwargs["timeout"] == 120.0
+    if status == 402:
+        other = JinaEmbeddingsClient("cloud")
+        other.client.post = AsyncMock(return_value=response(200))
+        asyncio.run(other.embed_query("next"))
+        assert other.client.post.call_args.args == (other.fallback_embed_url,)
+
+
+def test_exhausted_429_twice_opens_sticky_circuit():
+    client = JinaEmbeddingsClient("cloud", min_interval_seconds=0)
+    client.client.post = AsyncMock(side_effect=[response(429) for _ in range(5)] + [response(200)] +
+                                  [response(429) for _ in range(5)] + [response(200), response(200)])
+    with patch.object(module.asyncio, "sleep", new=AsyncMock()):
+        asyncio.run(client.embed_query("first"))
+        assert not module._cloud_quota_exhausted
+        asyncio.run(client.embed_query("second"))
+        assert module._cloud_quota_exhausted
+        asyncio.run(client.embed_query("third"))
+    assert client.client.post.await_count == 13
+    assert client.client.post.call_args.args == (client.fallback_embed_url,)
+
+
+@pytest.mark.parametrize("status", [500, 503])
+def test_exhausted_server_errors_fall_back(status):
+    client = JinaEmbeddingsClient("cloud", min_interval_seconds=0)
+    client.client.post = AsyncMock(side_effect=[response(status) for _ in range(5)] + [response(200)])
+    with patch.object(module.asyncio, "sleep", new=AsyncMock()):
+        assert asyncio.run(client.embed_query("query")) == [0.0]
+    assert not module._cloud_quota_exhausted
+    assert client.client.post.call_args.args == (client.fallback_embed_url,)
+
+
+def test_empty_key_uses_fallback_data_only_response():
+    client = JinaEmbeddingsClient("")
+    client.client.post = AsyncMock(return_value=httpx.Response(200, json={"data": [{"embedding": [1.0]}]},
+        request=httpx.Request("POST", client.fallback_embed_url)))
+    assert asyncio.run(client.embed_passages(["passage"])) == [[1.0]]
+    assert client.client.post.call_args.args == (client.fallback_embed_url,)
+
+
+def test_quota_body_opens_circuit():
+    client = JinaEmbeddingsClient("cloud")
+    quota = httpx.Response(400, json={"error": "insufficient tokens"},
+        request=httpx.Request("POST", "https://api.jina.ai/v1/embeddings"))
+    client.client.post = AsyncMock(side_effect=[quota, response(200)])
+    asyncio.run(client.embed_query("query"))
+    assert module._cloud_quota_exhausted
+
+
+@pytest.mark.parametrize("factory_name", ["make_embeddings_service", "make_embeddings_client"])
+@pytest.mark.parametrize("key, expected", [("", "shared"), ("dedicated", "dedicated")])
+def test_factory_resolves_fallback_key(factory_name, key, expected):
+    from src.services.embeddings import factory
+    settings = SimpleNamespace(jina_api_key="cloud", JINA_FALLBACK_EMBED_URL="https://space/embed",
+        JINA_FALLBACK_API_KEY=key, DOCLING_API_KEY="shared", JINA_FALLBACK_TIMEOUT_SECONDS=120.0)
+    with patch.object(factory, "JinaEmbeddingsClient") as constructor:
+        getattr(factory, factory_name)(settings)
+    assert constructor.call_args.kwargs["fallback_api_key"] == expected

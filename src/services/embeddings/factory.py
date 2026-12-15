@@ -16,7 +16,12 @@ def make_embeddings_service(settings: Optional[Settings] = None) -> JinaEmbeddin
     # Get API key from settings 
     api_key = settings.jina_api_key
 
-    return JinaEmbeddingsClient(api_key=api_key)
+    return JinaEmbeddingsClient(
+        api_key=api_key,
+        fallback_embed_url=settings.JINA_FALLBACK_EMBED_URL,
+        fallback_api_key=settings.JINA_FALLBACK_API_KEY or settings.DOCLING_API_KEY,
+        fallback_timeout_seconds=settings.JINA_FALLBACK_TIMEOUT_SECONDS,
+    )
     
 def make_embeddings_client(settings: Optional[Settings] = None) -> JinaEmbeddingsClient:
     """Factory function to create embeddings client
@@ -32,4 +37,9 @@ def make_embeddings_client(settings: Optional[Settings] = None) -> JinaEmbedding
     # Get API key from settings 
     api_key = settings.jina_api_key
 
-    return JinaEmbeddingsClient(api_key=api_key)
+    return JinaEmbeddingsClient(
+        api_key=api_key,
+        fallback_embed_url=settings.JINA_FALLBACK_EMBED_URL,
+        fallback_api_key=settings.JINA_FALLBACK_API_KEY or settings.DOCLING_API_KEY,
+        fallback_timeout_seconds=settings.JINA_FALLBACK_TIMEOUT_SECONDS,
+    )

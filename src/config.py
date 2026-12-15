@@ -253,7 +253,10 @@ class Settings(BaseConfigSettings):
     clerk_jwks_url: str = ""
 
     # Jina Ai embedding configurations 
-    jina_api_key: str = "YOUR_JINA_API_KEY"
+    jina_api_key: str = ""
+    JINA_FALLBACK_EMBED_URL: str = "https://kshitijk20-reddit-hack.hf.space/embed"
+    JINA_FALLBACK_API_KEY: str = ""
+    JINA_FALLBACK_TIMEOUT_SECONDS: float = 120.0
 
     # arXiv settings
     arxiv: ArxivSettings = Field(default_factory=ArxivSettings)

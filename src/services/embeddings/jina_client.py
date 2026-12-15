@@ -6,10 +6,20 @@ import time
 from typing import Any, Dict, List
 
 import httpx
-from src.schema.embeddings.jina import JinaEmbeddingRequest, JinaEmbeddingResponse
+from src.schema.embeddings.jina import JinaEmbeddingRequest
 
 logger = logging.getLogger(__name__)
-RETRYABLE_STATUSES = {429, 502, 503, 504}
+RETRYABLE_STATUSES = {429, *range(500, 600)}
+# Shared across client instances created by the factories; resets on process restart.
+_cloud_quota_exhausted = False
+_consecutive_exhausted_429 = 0
+
+
+def _open_quota_circuit():
+    global _cloud_quota_exhausted
+    if not _cloud_quota_exhausted:
+        _cloud_quota_exhausted = True
+        logger.warning("Jina Cloud quota circuit opened; using HF Space embeddings until process restart")
 RETRY_BACKOFF_SECONDS = (3.0, 6.0, 12.0, 24.0)
 MAX_PASSAGE_BATCH_SIZE = 32
 MAX_INPUT_CHARS = 24000
@@ -35,12 +45,18 @@ class JinaEmbeddingsClient:
         api_key: str,
         base_url: str = "https://api.jina.ai/v1",
         min_interval_seconds: float = 1.5,
+        fallback_embed_url: str = "https://kshitijk20-reddit-hack.hf.space/embed",
+        fallback_api_key: str = "",
+        fallback_timeout_seconds: float = 120.0,
     ):
         """Initialize Jina embeddings client.
 
         :param api_key: Jina API key
         :param base_url: API base URL
         """
+        self.fallback_embed_url = fallback_embed_url
+        self.fallback_api_key = fallback_api_key
+        self.fallback_timeout_seconds = fallback_timeout_seconds
         self.api_key = api_key
         self.base_url = base_url
         self.headers = {
@@ -76,12 +92,12 @@ class JinaEmbeddingsClient:
 
             try:
                 response = await self._post_with_retry(
-                    json=request_data.model_dump()
+                    json=request_data.model_dump(include={"model", "input", "task", "dimensions"})
                 )
                 response.raise_for_status()
 
-                result = JinaEmbeddingResponse(**response.json())
-                batch_embeddings = [item["embedding"] for item in result.data]
+                result = response.json()
+                batch_embeddings = [item["embedding"] for item in result["data"]]
                 embeddings.extend(batch_embeddings)
 
                 logger.debug(f"Embedded batch of {len(batch)} passages")
@@ -110,11 +126,11 @@ class JinaEmbeddingsClient:
         )
 
         try:
-            response = await self._post_with_retry(json=request_data.model_dump())
+            response = await self._post_with_retry(json=request_data.model_dump(include={"model", "input", "task", "dimensions"}))
             response.raise_for_status()
 
-            result = JinaEmbeddingResponse(**response.json())
-            embedding = result.data[0]["embedding"]
+            result = response.json()
+            embedding = result["data"][0]["embedding"]
 
             logger.debug(f"Embedded query: '{query[:50]}...'")
             return embedding
@@ -126,9 +142,24 @@ class JinaEmbeddingsClient:
             logger.error(f"Unexpected error in embed_query: {e}")
             raise
 
+    async def _post_fallback(self, *, json: Dict[str, Any]) -> httpx.Response:
+        response = await self.client.post(
+            self.fallback_embed_url,
+            headers={"X-API-Key": self.fallback_api_key},
+            json=json,
+            timeout=self.fallback_timeout_seconds,
+        )
+        response.raise_for_status()
+        return response
+
     async def _post_with_retry(self, *, json: Dict[str, Any]) -> httpx.Response:
         """Pace Jina requests and retry rate-limited or transient server responses."""
+        global _consecutive_exhausted_429
+        if not self.api_key.strip() or _cloud_quota_exhausted:
+            return await self._post_fallback(json=json)
         for attempt in range(len(RETRY_BACKOFF_SECONDS) + 1):
+            if _cloud_quota_exhausted:
+                return await self._post_fallback(json=json)
             async with self._request_lock:
                 now = time.monotonic()
                 if self._last_request_at is not None:
@@ -143,10 +174,27 @@ class JinaEmbeddingsClient:
                     json=json,
                 )
 
+            quota_error = response.is_error and any(
+                word in response.text.lower() for word in ("quota", "balance", "insufficient tokens")
+            )
+            if response.status_code == 402 or quota_error:
+                _open_quota_circuit()
+                return await self._post_fallback(json=json)
+            if response.status_code in {401, 403}:
+                _consecutive_exhausted_429 = 0
+                return await self._post_fallback(json=json)
             if response.status_code not in RETRYABLE_STATUSES:
+                _consecutive_exhausted_429 = 0
                 return response
             if attempt == len(RETRY_BACKOFF_SECONDS):
-                response.raise_for_status()
+                if response.status_code == 429:
+                    _consecutive_exhausted_429 += 1
+                    if _consecutive_exhausted_429 >= 2:
+                        _open_quota_circuit()
+                else:
+                    _consecutive_exhausted_429 = 0
+                logger.warning("Jina Cloud retries exhausted (HTTP %s); using HF Space", response.status_code)
+                return await self._post_fallback(json=json)
 
             retry_after = response.headers.get("Retry-After")
             try:
