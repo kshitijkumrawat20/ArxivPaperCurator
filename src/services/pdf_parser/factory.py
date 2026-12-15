@@ -21,7 +21,11 @@ def make_pdf_parser_service() -> PDFParserService:
 
     # Create PDF parser with settings
     return PDFParserService(
-        max_pages=settings.pdf_parser.max_pages,
+        max_pages=settings.DOCLING_MAX_PAGES if settings.DOCLING_USE_REMOTE else settings.pdf_parser.max_pages,
+        use_remote=settings.DOCLING_USE_REMOTE,
+        service_url=settings.DOCLING_SERVICE_URL,
+        api_key=settings.DOCLING_API_KEY,
+        timeout_seconds=settings.DOCLING_TIMEOUT_SECONDS,
         max_file_size_mb=settings.pdf_parser.max_file_size_mb,
         do_ocr=settings.pdf_parser.do_ocr,
         do_tables_structure=settings.pdf_parser.do_tables_structure,

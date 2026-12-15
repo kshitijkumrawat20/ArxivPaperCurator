@@ -169,6 +169,7 @@ class TestPDFParserService:
     @pytest.mark.asyncio
     async def test_parse_paper_uses_tex_without_downloading_pdf(self, tmp_path):
         service = PDFParserService(max_pages=20, max_file_size_mb=10)
+        service.docling_parser.use_remote = False
         source_dir = tmp_path / "source"
         source_dir.mkdir()
         tex_path = source_dir / "main.tex"
@@ -192,6 +193,7 @@ class TestPDFParserService:
     @pytest.mark.asyncio
     async def test_parse_paper_falls_back_when_arxiv_source_is_pdf_only(self, tmp_path):
         service = PDFParserService(max_pages=20, max_file_size_mb=10)
+        service.docling_parser.use_remote = False
         source_dir = tmp_path / "source"
         source_dir.mkdir()
         pdf_path = tmp_path / "paper.pdf"
@@ -214,6 +216,7 @@ class TestPDFParserService:
     @pytest.mark.parametrize("parse_failure", ["exception", "short_text"])
     async def test_parse_paper_falls_back_when_tex_parsing_fails(self, tmp_path, parse_failure):
         service = PDFParserService(max_pages=20, max_file_size_mb=10)
+        service.docling_parser.use_remote = False
         source_dir = tmp_path / "source"
         source_dir.mkdir()
         tex_path = source_dir / "main.tex"
@@ -239,3 +242,60 @@ class TestPDFParserService:
         assert result.metadata["pdf_fallback"] is True
         assert result.metadata["tex_fallback_reason"]
         arxiv_client.download_paper_pdf.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("statuses", [[200], [503, 200], [502, 504, 200]])
+async def test_remote_url_and_retry(statuses):
+    import httpx
+    calls = []
+    def respond(request):
+        calls.append(request)
+        return httpx.Response(statuses[len(calls)-1], json={
+            "raw_text": "paper", "sections": [{"title": "Intro", "content": "text", "level": 1}],
+            "metadata": {"pages": 80},
+        })
+    client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    with patch("src.services.pdf_parser.docling.httpx.AsyncClient", return_value=client), patch(
+        "src.services.pdf_parser.docling.asyncio.sleep", new_callable=AsyncMock
+    ) as sleep:
+        parser = DoclingParser(api_key="secret")
+        assert parser._converter is None
+        assert parser._latex_converter is None
+        result = await parser.parse_pdf(pdf_url="https://arxiv.org/pdf/1234.5678.pdf")
+    import json
+    assert calls[0].url.path == "/parse-url"
+    assert calls[0].headers["X-API-Key"] == "secret"
+    assert json.loads(calls[0].content)["max_pages"] == 80
+    assert sleep.await_count == len(statuses)-1
+    for call in sleep.await_args_list:
+        assert call.args == (3,)
+    assert result.sections[0].title == "Intro"
+    assert result.metadata == {"pages": 80}
+
+
+@pytest.mark.asyncio
+async def test_remote_file_upload(tmp_path):
+    import httpx
+    path = tmp_path / "paper.pdf"
+    path.write_bytes(b"%PDF-test")
+    def respond(request):
+        assert request.url.path == "/parse-file"
+        assert request.url.params["max_pages"] == "80"
+        assert request.headers["content-type"].startswith("multipart/form-data")
+        assert b"%PDF-test" in request.content
+        return httpx.Response(200, json={"raw_text": "paper", "sections": [], "metadata": {}})
+    client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    with patch("src.services.pdf_parser.docling.httpx.AsyncClient", return_value=client):
+        assert (await DoclingParser().parse_pdf(path)).raw_text == "paper"
+
+
+@pytest.mark.asyncio
+async def test_remote_paper_skips_local_downloads():
+    service = PDFParserService()
+    service.parse_pdf = AsyncMock()
+    client = MagicMock()
+    await service.parse_paper("1234.5678", client)
+    service.parse_pdf.assert_awaited_once_with(pdf_url="https://arxiv.org/pdf/1234.5678.pdf")
+    client.download_source.assert_not_called()
+    client.download_paper_pdf.assert_not_called()

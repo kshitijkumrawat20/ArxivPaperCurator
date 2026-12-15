@@ -1,26 +1,29 @@
+import asyncio
+import httpx
 import logging
 from pathlib import Path
 from typing import Optional
 
 import pypdfium2 as pdfium
-from docling.datamodel.base_models import InputFormat
-from docling.datamodel.pipeline_options import PdfPipelineOptions 
-from docling.document_converter import DocumentConverter, LatexFormatOption, PdfFormatOption
 from src.exception import PDFParsingException, PDFValidationError
 from src.schema.pdf_parser.models import PaperFigure, PaperTable, PaperSection, ParserType, PdfContent
 
 logger = logging.getLogger(__name__)
 
-class DoclingParser: 
+class DoclingParser:
     """Docling PDF parser for scientific papers, optimized for arXiv PDFs. """
 
     def __init__(
-            self, 
-            max_pages: int, 
-            max_file_size_mb: int, 
-            do_ocr: bool = False, 
-            do_tables_structure: bool = True
-    ): 
+            self,
+            max_pages: int = 80,
+            max_file_size_mb: int = 50,
+            do_ocr: bool = False,
+            do_tables_structure: bool = True,
+            use_remote: bool = True,
+            service_url: str = "https://kshitijk20-reddit-hack.hf.space",
+            api_key: str = "",
+            timeout_seconds: float = 90.0
+    ):
         """
         Initialize DocumentConverter with optimized pipeline options.
 
@@ -30,24 +33,36 @@ class DoclingParser:
         :param do_table_structure: Extract table structures (default: True)
         """
 
-        # configure pipleline options 
-        pipeline_options = PdfPipelineOptions(
-            do_table_structure = do_tables_structure,
-            do_ocr = do_ocr,
-        )
+        self.use_remote = use_remote
+        self.service_url = service_url.rstrip("/")
+        self.api_key = api_key
+        self.timeout_seconds = timeout_seconds
+        self._converter = None
+        self._latex_converter = None
+        if use_remote and not self.service_url:
+            raise ValueError("DOCLING_SERVICE_URL is required in remote mode")
+        if not use_remote:
+            from docling.datamodel.base_models import InputFormat
+            from docling.datamodel.pipeline_options import PdfPipelineOptions
+            from docling.document_converter import DocumentConverter, LatexFormatOption, PdfFormatOption
+            # configure pipleline options
+            pipeline_options = PdfPipelineOptions(
+                do_table_structure = do_tables_structure,
+                do_ocr = do_ocr,
+            )
 
-        self._converter = DocumentConverter(
-            format_options = {
-                InputFormat.PDF: PdfFormatOption(
-                    pipeline_options=pipeline_options
-                )
-            }
-        )
-        self._latex_converter = DocumentConverter(
-            format_options={InputFormat.LATEX: LatexFormatOption()}
-        )
-        self._warmed_up = False 
-        self.max_pages = max_pages 
+            self._converter = DocumentConverter(
+                format_options = {
+                    InputFormat.PDF: PdfFormatOption(
+                        pipeline_options=pipeline_options
+                    )
+                }
+            )
+            self._latex_converter = DocumentConverter(
+                format_options={InputFormat.LATEX: LatexFormatOption()}
+            )
+        self._warmed_up = False
+        self.max_pages = max_pages
         self.max_file_size_mb = max_file_size_mb * 1024 * 1024  # Convert MB to bytes
         self.max_file_size_bytes = self.max_file_size_mb
 
@@ -64,8 +79,8 @@ class DoclingParser:
         :param pdf_path: Path to PDF file
         :returns: True if PDF appears valid and within limits, False otherwise
         """
-        try: 
-            # check if file exists and is not empty 
+        try:
+            # check if file exists and is not empty
             if pdf_path.stat().st_size == 0:
                 logger.error(f"PDF file {pdf_path} is empty.")
                 raise PDFValidationError("PDF file is empty.")
@@ -73,45 +88,50 @@ class DoclingParser:
             with pdf_path.open("rb") as pdf_file:
                 if pdf_file.read(5) != b"%PDF-":
                     raise PDFValidationError("File does not have PDF header")
-            
-            # check file size limit 
+
+            # check file size limit
             file_size = pdf_path.stat().st_size
             if file_size > self.max_file_size_mb:
                 logger.warning(
                     f"PDF file {pdf_path} exceeds the maximum allowed size of {self.max_file_size_mb / (1024 * 1024)} MB, skipping proecessing"
                 )
                 raise PDFValidationError(f"PDF file exceeds the maximum allowed size of {self.max_file_size_mb / (1024 * 1024)} MB.")
-            
-            # check page limit 
+
+            # check page limit
             pdf_doc = pdfium.PdfDocument(str(pdf_path))
             actual_pages = len(pdf_doc)
             pdf_doc.close()
 
-            if actual_pages > self.max_pages: 
+            if actual_pages > self.max_pages:
                 logger.warning(
                     f"PDF file {pdf_path} has {actual_pages} pages, which exceeds the maximum allowed limit of {self.max_pages} pages. Skipping processing."
                 )
-            return True 
-        except PDFValidationError: 
-            raise 
+            return True
+        except PDFValidationError:
+            raise
         except Exception as e:
             logger.error(f"Error validating PDF file {pdf_path}: {e}")
             raise PDFValidationError(f"Error validating PDF file: {e}")
-    
-    async def parse_pdf(self, pdf_path: Path) -> Optional[PdfContent]:
+
+    async def parse_pdf(self, pdf_path: Path | None = None, *, pdf_url: str | None = None) -> Optional[PdfContent]:
         """
         Parse PDF using Docling parser.
-        Limited to 20 pages to avoid memory issues with large papers.
+        Uses the hosted service by default.
 
         :param pdf_path: Path to PDF file
         :returns: PdfContent object or None if parsing failed
         """
 
-        try: 
+        if self.use_remote:
+            return await self._parse_remote(pdf_path, pdf_url)
+        if pdf_path is None:
+            raise PDFValidationError("Local parsing requires a PDF path")
+
+        try:
             # Validate PDF first (inlcudes size and pages  limit s)
             self._validate_pdf(pdf_path)
 
-            # warm up the model on first use 
+            # warm up the model on first use
             self._warm_up_models()
 
             # convert PDF
@@ -161,8 +181,47 @@ class DoclingParser:
             else:
                 raise PDFParsingException(f"Failed to parse PDF with Docling: {e}")
 
+    async def _parse_remote(self, pdf_path, pdf_url) -> PdfContent:
+        if not pdf_url and (pdf_path is None or not pdf_path.is_file()):
+            raise PDFValidationError(f"PDF file not found: {pdf_path}")
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                for attempt in range(3):
+                    try:
+                        if pdf_url:
+                            response = await client.post(
+                                f"{self.service_url}/parse-url",
+                                json={"pdf_url": pdf_url, "max_pages": self.max_pages},
+                                headers={"X-API-Key": self.api_key},
+                            )
+                        else:
+                            with pdf_path.open("rb") as stream:
+                                response = await client.post(
+                                    f"{self.service_url}/parse-file",
+                                    params={"max_pages": self.max_pages},
+                                    files={"file": (pdf_path.name, stream, "application/pdf")},
+                                    headers={"X-API-Key": self.api_key},
+                                )
+                        response.raise_for_status()
+                        data = response.json()
+                        return PdfContent(
+                            raw_text=data["raw_text"],
+                            sections=data.get("sections", []),
+                            metadata=data.get("metadata", {}),
+                            parser_used=ParserType.DOCLING,
+                        )
+                    except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
+                        retryable = isinstance(exc, httpx.TimeoutException) or exc.response.status_code in {502, 503, 504}
+                        if not retryable or attempt == 2:
+                            raise
+                        await asyncio.sleep(3)
+        except Exception as exc:
+            raise PDFParsingException(f"Hosted Docling parsing failed: {exc}") from exc
+
     async def parse_tex(self, tex_path: Path) -> Optional[PdfContent]:
         """Parse TeX directly through Docling's native LaTeX backend."""
+        if self.use_remote:
+            raise PDFParsingException("TeX parsing requires DOCLING_USE_REMOTE=false")
         try:
             if not tex_path.is_file():
                 raise PDFValidationError(f"TeX source file not found: {tex_path}")
@@ -227,4 +286,4 @@ class DoclingParser:
                 "source_format": source_format,
             },
         )
- 
+

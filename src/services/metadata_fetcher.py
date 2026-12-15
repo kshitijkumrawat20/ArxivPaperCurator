@@ -375,6 +375,7 @@ class MetadataFetcher:
                 pdf_content = await self.pdf_parser.parse_paper(
                     paper.arxiv_id,
                     self.arxiv_client,
+                    pdf_url=paper.pdf_url,
                     max_file_size_bytes=self.settings.pdf_parser.max_file_size_mb * 1024 * 1024,
                 )
 

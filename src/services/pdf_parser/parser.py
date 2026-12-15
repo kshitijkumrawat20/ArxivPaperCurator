@@ -18,12 +18,16 @@ class PDFParserService:
 
     def __init__(
         self,
-        max_pages: int,
-        max_file_size_mb: int,
+        max_pages: int = 80,
+        max_file_size_mb: int = 50,
         do_ocr: bool = False,
         do_tables_structure: bool = True,
         prefer_tex_source: bool = True,
         fallback_to_pdf: bool = True,
+        use_remote: bool = True,
+        service_url: str = "https://kshitijk20-reddit-hack.hf.space",
+        api_key: str = "",
+        timeout_seconds: float = 90.0,
     ):
         """
         Initialize PDF parser service with configurable limits.
@@ -34,19 +38,22 @@ class PDFParserService:
         :param do_tables_structure: Extract table structures (default: True)
         """
         self.docling_parser = DoclingParser(
-            max_pages=max_pages, max_file_size_mb=max_file_size_mb, do_ocr=do_ocr, do_tables_structure=do_tables_structure
+            max_pages=max_pages, max_file_size_mb=max_file_size_mb, do_ocr=do_ocr, do_tables_structure=do_tables_structure,
+            use_remote=use_remote, service_url=service_url, api_key=api_key, timeout_seconds=timeout_seconds,
         )
         self.prefer_tex_source = prefer_tex_source
         self.fallback_to_pdf = fallback_to_pdf
 
-    async def parse_pdf(self, pdf_path: Path) -> Optional[PdfContent]:
+    async def parse_pdf(self, pdf_path: Path | None = None, *, pdf_url: str | None = None) -> Optional[PdfContent]:
         """
         Parse PDF using Docling parser only.
 
         :param pdf_path: Path to PDF file
         :returns: PdfContent object or None if parsing failed
         """
-        if not pdf_path.exists():
+        if self.docling_parser.use_remote and pdf_url:
+            return await self.docling_parser.parse_pdf(pdf_path, pdf_url=pdf_url)
+        if pdf_path is None or not pdf_path.exists():
             logger.error(f"PDF file not found: {pdf_path}")
             raise PDFValidationError(f"PDF file not found: {pdf_path}")
 
@@ -89,8 +96,11 @@ class PDFParserService:
         arxiv_client: ArxivClient,
         *,
         max_file_size_bytes: int | None = None,
+        pdf_url: str | None = None,
     ) -> PdfContent:
         """Prefer TeX source and fall back to the exact paper PDF when needed."""
+        if self.docling_parser.use_remote:
+            return await self.parse_pdf(pdf_url=pdf_url or f"https://arxiv.org/pdf/{arxiv_id}.pdf")
         source_dir: Path | None = None
         tex_failure: Exception | None = None
 

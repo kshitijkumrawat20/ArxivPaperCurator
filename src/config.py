@@ -101,7 +101,7 @@ class PDFParserSettings(BaseConfigSettings):
         frozen=True,
         case_sensitive=False,
     )
-    max_pages: int = 50
+    max_pages: int = 80
     max_file_size_mb : int =50 
     do_ocr: bool = False 
     do_tables_structure: bool = True 
@@ -257,6 +257,12 @@ class Settings(BaseConfigSettings):
 
     # arXiv settings
     arxiv: ArxivSettings = Field(default_factory=ArxivSettings)
+
+    DOCLING_SERVICE_URL: str = "https://kshitijk20-reddit-hack.hf.space"
+    DOCLING_API_KEY: str = ""
+    DOCLING_MAX_PAGES: int = 80
+    DOCLING_TIMEOUT_SECONDS: float = 90.0
+    DOCLING_USE_REMOTE: bool = True
 
     # PDF parser settings
     pdf_parser: PDFParserSettings = Field(default_factory=PDFParserSettings) 
