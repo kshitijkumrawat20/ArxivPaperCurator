@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, mock_open, patch
 import httpx
 import pytest
 from src.exception import (
+    PipelineException,
     ArxivAPIException,
     ArxivAPITimeoutError,
     ArxivParseError,
@@ -184,10 +185,10 @@ class TestArxivClient:
                 side_effect=httpx.TimeoutException("Request timeout")
             )
 
-            with pytest.raises(ArxivAPITimeoutError) as exc_info:
+            with pytest.raises(PipelineException) as exc_info:
                 await arxiv_client.fetch_paperts(max_results=1)
 
-            assert "arXiv API request timed out" in str(exc_info.value)
+            assert "after 5 attempts" in str(exc_info.value)
 
     @pytest.mark.asyncio
     async def test_fetch_papers_http_error(self, arxiv_client):
@@ -195,14 +196,15 @@ class TestArxivClient:
         with patch("httpx.AsyncClient") as mock_client:
             mock_response = MagicMock()
             mock_response.status_code = 500
+            mock_response.headers = {}
             mock_client.return_value.__aenter__.return_value.get = AsyncMock(
                 side_effect=httpx.HTTPStatusError("Server error", request=MagicMock(), response=mock_response)
             )
 
-            with pytest.raises(ArxivAPIException) as exc_info:
+            with pytest.raises(PipelineException) as exc_info:
                 await arxiv_client.fetch_paperts(max_results=1)
 
-            assert "arXiv API returned error 500" in str(exc_info.value)
+            assert "after 5 attempts" in str(exc_info.value)
 
     @pytest.mark.asyncio
     async def test_fetch_paper_by_id_success(self, arxiv_client, mock_arxiv_response):
@@ -391,3 +393,37 @@ class TestArxivClient:
         assert result.source_dir.name == "2501.12345"
         request_url = mock_client.return_value.__aenter__.return_value.get.call_args.args[0]
         assert request_url == "https://arxiv.org/e-print/2501.12345"
+
+
+@pytest.fixture(autouse=True)
+def no_retry_waits(monkeypatch):
+    monkeypatch.setattr("src.services.arxiv.client.asyncio.sleep", AsyncMock())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["fetch_paperts", "fetch_paper_by_id"])
+@pytest.mark.parametrize("failure", [429, 500, 502, 503, 504, httpx.ReadTimeout, httpx.ConnectTimeout, httpx.RemoteProtocolError, httpx.TransportError])
+async def test_metadata_retry_recovery(method, failure):
+    from src.config import ArxivSettings
+    client = ArxivClient(ArxivSettings(rate_limit_delay=3, api_max_retries=5))
+    request = httpx.Request("GET", client.base_url)
+    first = httpx.Response(failure, headers={"Retry-After": "11"}, request=request) if isinstance(failure, int) else failure("transient")
+    success = httpx.Response(200, text='<feed xmlns="http://www.w3.org/2005/Atom"/>', request=request)
+    with patch("httpx.AsyncClient") as factory, patch("src.services.arxiv.client.random.uniform", return_value=1.0), patch("src.services.arxiv.client.asyncio.sleep", new_callable=AsyncMock) as sleep:
+        get = factory.return_value.__aenter__.return_value.get = AsyncMock(side_effect=[first, success])
+        result = await getattr(client, method)(**({"arxiv_id": "2401.12345"} if method == "fetch_paper_by_id" else {}))
+        assert result == (None if method == "fetch_paper_by_id" else [])
+        assert get.await_count == 2
+        assert [call.args[0] for call in sleep.await_args_list] == [3, 11 if isinstance(failure, int) else 8, 3]
+
+
+@pytest.mark.asyncio
+async def test_metadata_retry_exhaustion_uses_exponential_backoff():
+    from src.config import ArxivSettings
+    client = ArxivClient(ArxivSettings(rate_limit_delay=0, api_max_retries=5))
+    with patch("httpx.AsyncClient") as factory, patch("src.services.arxiv.client.random.uniform", return_value=1.0), patch("src.services.arxiv.client.asyncio.sleep", new_callable=AsyncMock) as sleep:
+        get = factory.return_value.__aenter__.return_value.get = AsyncMock(side_effect=httpx.ReadTimeout("timeout"))
+        with pytest.raises(PipelineException, match="after 5 attempts"):
+            await client.fetch_paperts()
+        assert get.await_count == 5
+        assert [call.args[0] for call in sleep.await_args_list if call.args[0]] == [8, 16, 32, 64]

@@ -1,6 +1,9 @@
 import asyncio
 import gzip
 import io
+import math
+import random
+from email.utils import parsedate_to_datetime
 import logging 
 import os
 import re
@@ -16,7 +19,7 @@ from typing import Dict, List, Literal, Optional
 from urllib.parse import urlencode, quote 
 import httpx 
 from src.config import ArxivSettings
-from src.exception import ArxivAPIException, ArxivAPIRateLimitError, ArxivAPITimeoutError, ArxivParseError, ArxivSourceException, PDFDownloadTimeoutError, PDFDownloadException
+from src.exception import PipelineException, ArxivAPIException, ArxivAPIRateLimitError, ArxivAPITimeoutError, ArxivParseError, ArxivSourceException, PDFDownloadTimeoutError, PDFDownloadException
 from src.schema.arxiv.paper import ArxivPaper
 
 logger = logging.getLogger(__name__)
@@ -77,6 +80,7 @@ class ArxivClient:
     """Client for fetching papers from arxiv API."""
     
     def __init__(self, settings: ArxivSettings):
+        self._metadata_lock = asyncio.Lock()
         self._settings = settings 
         self._last_request_time : Optional[float] = None  # Track the time of the last request for rate limiting
 
@@ -283,6 +287,44 @@ class ArxivClient:
                 await asyncio.sleep(wait_time)
         raise ArxivSourceException(f"Failed to download arXiv source for {arxiv_id}")
 
+    async def _get_metadata(self, url: str) -> str:
+        """Retry transient API failures while pacing every metadata attempt."""
+        async with self._metadata_lock:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds, follow_redirects=True) as client:
+                for attempt in range(1, self._settings.api_max_retries + 1):
+                    await asyncio.sleep(self.rate_limit_delay)
+                    try:
+                        response = await client.get(url)
+                        self._last_request_time = time.time()
+                        response.raise_for_status()
+                        return response.text
+                    except (httpx.HTTPStatusError, httpx.TransportError, httpx.TimeoutException) as exc:
+                        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in {429, 500, 502, 503, 504}:
+                            raise
+                        if attempt == self._settings.api_max_retries:
+                            raise PipelineException(
+                                f"arXiv metadata API failed after {attempt} attempts: {exc}"
+                            ) from exc
+                        delay = None
+                        if isinstance(exc, httpx.HTTPStatusError):
+                            retry_after = exc.response.headers.get("Retry-After")
+                            if retry_after:
+                                try:
+                                    delay = float(retry_after)
+                                except ValueError:
+                                    try:
+                                        delay = parsedate_to_datetime(retry_after).timestamp() - time.time()
+                                    except (ValueError, TypeError, OverflowError):
+                                        pass
+                        if delay is None or not math.isfinite(delay):
+                            delay = 8.0 * (2 ** (attempt - 1)) * random.uniform(0.9, 1.1)
+                        delay = max(0.0, delay)
+                        logger.warning(
+                            "arXiv API rate-limited/timed out; retrying in %.1fs (attempt %s/%s): %s",
+                            delay, attempt, self._settings.api_max_retries, type(exc).__name__,
+                        )
+                        await asyncio.sleep(delay)
+
     async def fetch_paperts(
         self, 
         max_results: Optional[int] = None,
@@ -359,27 +401,15 @@ class ArxivClient:
         try: 
             logger.info(f" Fetching {max_results} papers for {selected_categories} from arXiv API starting at index {start}...")
 
-            # add rate limiting delay between all requests 
-            if self._last_request_time is not None:
-                time_since_last_request = time.time() - self._last_request_time
-                if time_since_last_request < self.rate_limit_delay:
-                    sleep_time = self.rate_limit_delay - time_since_last_request
-                    logger.info(f"Rate limiting in effect. Sleeping for {sleep_time:.2f} seconds before making the next request.")
-                    await asyncio.sleep(sleep_time)
-            
-            async with httpx.AsyncClient(
-                timeout=self.timeout_seconds, follow_redirects=True
-            ) as client:
-                response = await client.get(url)
-                self._last_request_time = time.time()  # Update the last request time after the request is made
-                response.raise_for_status()  # Raise an error for bad responses (4xx or 5xx)
-                xml_data = response.text
-            
+            xml_data = await self._get_metadata(url)
+
             papers = self._parse_response(xml_data)
             logger.info(f"fetched {len(papers)} papers from arXiv API successfully.")
 
             return papers
         
+        except PipelineException:
+            raise
         except httpx.TimeoutException as e:
             logger.error(f"arXiv API timeout: {e}")
             raise ArxivAPITimeoutError(f"arXiv API request timed out: {e}") 
@@ -409,10 +439,7 @@ class ArxivClient:
         url = f"{self.base_url}?{urlencode(params, quote_via=quote, safe=safe)}"
         
         try:
-            async with httpx.AsyncClient(follow_redirects=True) as client:
-                response = await client.get(url)
-                response.raise_for_status()
-                xml_data = response.text
+            xml_data = await self._get_metadata(url)
 
             papers = self._parse_response(xml_data)
 
@@ -422,6 +449,8 @@ class ArxivClient:
                 logger.warning(f"Paper {arxiv_id} not found")
                 return None
 
+        except PipelineException:
+            raise
         except httpx.TimeoutException as e:
             logger.error(f"arXiv API timeout for paper {arxiv_id}: {e}")
             raise ArxivAPITimeoutError(f"arXiv API request timed out for paper {arxiv_id}: {e}")

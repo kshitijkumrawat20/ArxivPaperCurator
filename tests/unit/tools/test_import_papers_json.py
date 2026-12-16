@@ -70,3 +70,9 @@ def test_skip_insights_flag_defaults_off_and_can_be_enabled():
 
     assert parser.parse_args(["--file", "papers.json"]).skip_insights is False
     assert parser.parse_args(["--file", "papers.json", "--skip-insights"]).skip_insights is True
+
+
+def test_batch_delay_cli_default_and_override():
+    parser = build_parser()
+    assert parser.parse_args(["--file", "papers.json"]).batch_delay == 4.0
+    assert parser.parse_args(["--file", "papers.json", "--batch-delay", "9"]).batch_delay == 9.0

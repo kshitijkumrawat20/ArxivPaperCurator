@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -126,7 +127,10 @@ async def import_records(
     batch_size: int,
     force: bool,
     skip_insights: bool = False,
+    batch_delay: float = 4.0,
 ) -> dict:
+    if not math.isfinite(batch_delay) or batch_delay < 0:
+        raise ValueError("batch_delay must be finite and non-negative")
     from src.config import get_settings
     from src.db.factory import make_database
     from src.respositories.paper import PaperRepository
@@ -232,6 +236,8 @@ async def import_records(
                             f"Failed {record['arxiv_id']} ({record.get('year', '')}): {type(exc).__name__}"
                         )
                 existing_ids.update(arxiv_id for arxiv_id in missing_ids)
+                if start + batch_size < len(records):
+                    await asyncio.sleep(batch_delay)
     finally:
         await hybrid_indexer.embeddings_client.close()
         database.teardown()
@@ -243,6 +249,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Import curated landmark arXiv papers")
     parser.add_argument("--file", required=True, help="Path to curated JSON list")
     parser.add_argument("--batch-size", type=int, default=10)
+    parser.add_argument("--batch-delay", type=float, default=4.0, help="Seconds to cool down between processed batches")
     parser.add_argument("--limit", type=int, default=300)
     parser.add_argument("--year-balanced", action="store_true")
     parser.add_argument("--force", action="store_true")
@@ -258,6 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.batch_size < 1:
         raise SystemExit("--batch-size must be at least 1")
+    if not math.isfinite(args.batch_delay) or args.batch_delay < 0:
+        raise SystemExit("--batch-delay must be finite and non-negative")
     if args.limit < 0:
         raise SystemExit("--limit must be non-negative")
 
@@ -270,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             args.batch_size,
             args.force,
             skip_insights=args.skip_insights,
+            batch_delay=args.batch_delay,
         )
     )
     print(
