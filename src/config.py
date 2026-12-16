@@ -245,7 +245,7 @@ class Settings(BaseConfigSettings):
 
     # ollama configurations 
     llm_provider: Literal["gemini", "ollama"] = "gemini"
-    llm_model: str = "gemini-3.6-flash"
+    llm_model: str = "gemini-3.5-flash-lite"
     gemini_api_key: str = ""
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5-coder:1.5b"
