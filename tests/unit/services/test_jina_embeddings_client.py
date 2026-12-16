@@ -51,21 +51,23 @@ def test_embed_query_retries_429_using_retry_after_and_retries_transient_5xx():
     jitter.assert_called_once_with(5.4, 6.6000000000000005)
 
 
-def test_embed_passages_caps_sub_batches_at_32():
-    client = JinaEmbeddingsClient("test-key", min_interval_seconds=0)
+@pytest.mark.parametrize("api_key", ["test-key", ""])
+def test_embed_passages_caps_sub_batches_at_16(api_key):
+    client = JinaEmbeddingsClient(api_key, min_interval_seconds=0)
     calls = []
 
     async def fake_post(_url, *, json, **_kwargs):
         calls.append(json["input"])
-        return response(200, embedding_count=len(json["input"]))
+        return httpx.Response(200, json={"data": [{"embedding": [float(text.split()[-1])]} for text in json["input"]]},
+            request=httpx.Request("POST", _url))
 
     client.client.post = AsyncMock(side_effect=fake_post)
     texts = [f"passage {index}" for index in range(70)]
 
     embeddings = asyncio.run(client.embed_passages(texts, batch_size=100))
 
-    assert [len(batch) for batch in calls] == [32, 32, 6]
-    assert len(embeddings) == len(texts)
+    assert [len(batch) for batch in calls] == [16, 16, 16, 16, 6]
+    assert embeddings == [[float(index)] for index in range(70)]
 
 
 def test_embed_passages_sanitizes_empty_and_truncates_oversized_text():
@@ -251,3 +253,44 @@ async def test_direct_client_fallback_url_precedence(monkeypatch, env_url, expli
         await client.embed_query("query")
         expected = explicit_url or env_url or "https://kshitijk20-reddit-hack.hf.space/embed"
         assert client.client.post.call_args.args == (expected,)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [502, 503, 504, 429, httpx.ReadTimeout, httpx.ConnectTimeout, httpx.RemoteProtocolError])
+async def test_fallback_recovers_after_transient_failure(failure):
+    first = response(failure) if isinstance(failure, int) else failure("transient")
+    async with JinaEmbeddingsClient("") as client:
+        client.client.post = AsyncMock(side_effect=[first, response(200)])
+        with patch.object(module.asyncio, "sleep", new_callable=AsyncMock) as sleep:
+            assert await client.embed_query("query") == [0.0]
+        sleep.assert_awaited_once_with(10.0)
+        assert client.client.post.await_count == 2
+        assert client.client.post.await_args_list[0] == client.client.post.await_args_list[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("succeeds", [True, False])
+async def test_fallback_four_attempts_with_exponential_backoff(succeeds):
+    async with JinaEmbeddingsClient("") as client:
+        client.client.post = AsyncMock(side_effect=[response(502), response(503), httpx.ReadTimeout("slow"),
+            response(200 if succeeds else 504)])
+        with patch.object(module.asyncio, "sleep", new_callable=AsyncMock) as sleep:
+            if succeeds:
+                assert await client.embed_query("query") == [0.0]
+            else:
+                with pytest.raises(httpx.HTTPStatusError):
+                    await client.embed_query("query")
+        assert client.client.post.await_count == 4
+        assert [call.args[0] for call in sleep.await_args_list] == [10.0, 20.0, 40.0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 401, 403, 422])
+async def test_fallback_does_not_retry_permanent_errors(status):
+    async with JinaEmbeddingsClient("") as client:
+        client.client.post = AsyncMock(return_value=response(status))
+        with patch.object(module.asyncio, "sleep", new_callable=AsyncMock) as sleep:
+            with pytest.raises(httpx.HTTPStatusError):
+                await client.embed_query("query")
+        assert client.client.post.await_count == 1
+        sleep.assert_not_awaited()

@@ -22,7 +22,9 @@ def _open_quota_circuit():
         _cloud_quota_exhausted = True
         logger.warning("Jina Cloud quota circuit opened; using HF Space embeddings until process restart")
 RETRY_BACKOFF_SECONDS = (3.0, 6.0, 12.0, 24.0)
-MAX_PASSAGE_BATCH_SIZE = 32
+EMBED_SUB_BATCH_SIZE = 16
+FALLBACK_RETRY_BACKOFF_SECONDS = (10.0, 20.0, 40.0)
+FALLBACK_RETRYABLE_STATUSES = {429, 502, 503, 504}
 MAX_INPUT_CHARS = 24000
 
 
@@ -90,7 +92,7 @@ class JinaEmbeddingsClient:
             raise ValueError("batch_size must be greater than zero")
 
         embeddings = []
-        effective_batch_size = min(batch_size, MAX_PASSAGE_BATCH_SIZE)
+        effective_batch_size = min(batch_size, EMBED_SUB_BATCH_SIZE)
 
         for i in range(0, len(texts), effective_batch_size):
             batch = [_sanitize_input(text) for text in texts[i : i + effective_batch_size]]
@@ -151,14 +153,31 @@ class JinaEmbeddingsClient:
             raise
 
     async def _post_fallback(self, *, json: Dict[str, Any]) -> httpx.Response:
-        response = await self.client.post(
-            self.fallback_embed_url,
-            headers={"X-API-Key": self.fallback_api_key},
-            json=json,
-            timeout=self.fallback_timeout_seconds,
-        )
-        response.raise_for_status()
-        return response
+        """Allow CPU inference and cold restarts up to four attempts per batch."""
+        for attempt in range(len(FALLBACK_RETRY_BACKOFF_SECONDS) + 1):
+            try:
+                response = await self.client.post(
+                    self.fallback_embed_url,
+                    headers={"X-API-Key": self.fallback_api_key},
+                    json=json,
+                    timeout=self.fallback_timeout_seconds,
+                )
+                response.raise_for_status()
+                return response
+            except (httpx.HTTPStatusError, httpx.ReadTimeout, httpx.ConnectTimeout, httpx.RemoteProtocolError) as exc:
+                if isinstance(exc, httpx.HTTPStatusError):
+                    if exc.response.status_code not in FALLBACK_RETRYABLE_STATUSES:
+                        raise
+                    reason = f"HTTP {exc.response.status_code}"
+                else:
+                    reason = type(exc).__name__
+                if attempt == len(FALLBACK_RETRY_BACKOFF_SECONDS):
+                    raise
+                delay = FALLBACK_RETRY_BACKOFF_SECONDS[attempt]
+                logger.warning("HF Space /embed returned %s; retrying in %.0fs...", reason, delay)
+                await asyncio.sleep(delay)
+
+        raise RuntimeError("HF Space retry loop exited unexpectedly")
 
     async def _post_with_retry(self, *, json: Dict[str, Any]) -> httpx.Response:
         """Pace Jina requests and retry rate-limited or transient server responses."""
