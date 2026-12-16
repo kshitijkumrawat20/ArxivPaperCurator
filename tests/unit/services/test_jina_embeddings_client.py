@@ -219,3 +219,35 @@ def test_factory_resolves_fallback_key(factory_name, key, expected):
     with patch.object(factory, "JinaEmbeddingsClient") as constructor:
         getattr(factory, factory_name)(settings)
     assert constructor.call_args.kwargs["fallback_api_key"] == expected
+
+
+@pytest.mark.parametrize("env_key", [None, "", " dedicated "])
+@pytest.mark.parametrize("explicit_key", [None, "", " explicit "])
+@pytest.mark.asyncio
+async def test_direct_client_resolves_fallback_credentials(monkeypatch, env_key, explicit_key):
+    monkeypatch.setenv("DOCLING_API_KEY", " shared ")
+    monkeypatch.delenv("JINA_FALLBACK_API_KEY", raising=False)
+    if env_key is not None:
+        monkeypatch.setenv("JINA_FALLBACK_API_KEY", env_key)
+    kwargs = {} if explicit_key is None else {"fallback_api_key": explicit_key}
+    async with JinaEmbeddingsClient(api_key="", **kwargs) as client:
+        client.client.post = AsyncMock(return_value=response(200))
+        assert await client.embed_query("query") == [0.0]
+        expected = (explicit_key or env_key or "shared").strip()
+        assert client.client.post.call_args.kwargs["headers"] == {"X-API-Key": expected}
+
+
+@pytest.mark.parametrize("env_url", [None, "", "https://custom-space.example/embed"])
+@pytest.mark.parametrize("explicit_url", [None, "https://explicit.example/embed",
+    "https://kshitijk20-reddit-hack.hf.space/embed"])
+@pytest.mark.asyncio
+async def test_direct_client_fallback_url_precedence(monkeypatch, env_url, explicit_url):
+    monkeypatch.delenv("JINA_FALLBACK_EMBED_URL", raising=False)
+    if env_url is not None:
+        monkeypatch.setenv("JINA_FALLBACK_EMBED_URL", env_url)
+    kwargs = {} if explicit_url is None else {"fallback_embed_url": explicit_url}
+    async with JinaEmbeddingsClient(api_key="", **kwargs) as client:
+        client.client.post = AsyncMock(return_value=response(200))
+        await client.embed_query("query")
+        expected = explicit_url or env_url or "https://kshitijk20-reddit-hack.hf.space/embed"
+        assert client.client.post.call_args.args == (expected,)

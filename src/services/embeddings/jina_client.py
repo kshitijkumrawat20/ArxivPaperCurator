@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+import os
 import random
 import time
 from typing import Any, Dict, List
@@ -45,7 +46,7 @@ class JinaEmbeddingsClient:
         api_key: str,
         base_url: str = "https://api.jina.ai/v1",
         min_interval_seconds: float = 1.5,
-        fallback_embed_url: str = "https://kshitijk20-reddit-hack.hf.space/embed",
+        fallback_embed_url: str | None = None,
         fallback_api_key: str = "",
         fallback_timeout_seconds: float = 120.0,
     ):
@@ -54,8 +55,15 @@ class JinaEmbeddingsClient:
         :param api_key: Jina API key
         :param base_url: API base URL
         """
-        self.fallback_embed_url = fallback_embed_url
-        self.fallback_api_key = fallback_api_key
+        self.fallback_embed_url = (
+            fallback_embed_url if fallback_embed_url is not None else
+            os.getenv("JINA_FALLBACK_EMBED_URL") or "https://kshitijk20-reddit-hack.hf.space/embed"
+        )
+        self.fallback_api_key = (
+            fallback_api_key
+            or os.getenv("JINA_FALLBACK_API_KEY", "")
+            or os.getenv("DOCLING_API_KEY", "")
+        ).strip()
         self.fallback_timeout_seconds = fallback_timeout_seconds
         self.api_key = api_key
         self.base_url = base_url
