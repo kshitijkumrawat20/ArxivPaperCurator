@@ -22,7 +22,7 @@ def _open_quota_circuit():
         _cloud_quota_exhausted = True
         logger.warning("Jina Cloud quota circuit opened; using HF Space embeddings until process restart")
 RETRY_BACKOFF_SECONDS = (3.0, 6.0, 12.0, 24.0)
-EMBED_SUB_BATCH_SIZE = 16
+EMBED_SUB_BATCH_SIZE = 4
 FALLBACK_RETRY_BACKOFF_SECONDS = (10.0, 20.0, 40.0)
 FALLBACK_RETRYABLE_STATUSES = {429, 502, 503, 504}
 MAX_INPUT_CHARS = 24000
