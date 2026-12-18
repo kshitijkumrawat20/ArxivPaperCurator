@@ -49,58 +49,33 @@ export function PaperInsightsSkeleton() {
 export function PaperTriageBanner({
   insights,
 }: Readonly<{ insights: PaperInsights }>) {
-  const cards = [
-    { label: "Problem", content: insights.triage.problem },
-    { label: "Core Delta", content: insights.triage.core_delta },
-    { label: "Main Result", content: insights.triage.main_result },
+  const { problem, core_delta, main_result, limitations } = insights.triage;
+  const points = [
+    { label: "Problem", content: problem },
+    { label: "Approach", content: core_delta },
+    { label: "Main result", content: main_result },
   ];
 
   return (
-    <section aria-label="30-second paper triage" className="mb-7">
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <div>
-          <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-zinc-400">
-            Paper intelligence
-          </p>
-          <h2 className="mt-1 text-sm font-medium text-zinc-100">
-            30-second triage
-          </h2>
-        </div>
-        <span className="rounded-full border border-zinc-800 bg-zinc-900/80 px-2 py-1 font-mono text-[9px] text-zinc-400">
-          RESEARCH SNAPSHOT
-        </span>
-      </div>
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(({ label, content }) => (
-          <article
-            key={label}
-            className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-3.5 transition-colors hover:border-zinc-700/80"
-          >
-            <h3 className="mb-2 font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400">
-              {label}
-            </h3>
-            <p className="text-[11px] leading-[1.75] text-zinc-300">
-              {content || "Not reported in the available paper text."}
-            </p>
-          </article>
-        ))}
-        <article className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-3.5 transition-colors hover:border-zinc-700/80">
-          <h3 className="mb-2 font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400">
-            Limitations
-          </h3>
-          {insights.triage.limitations.length > 0 ? (
-            <ul className="list-disc space-y-1 pl-3.5 text-[11px] leading-[1.65] text-zinc-300 marker:text-zinc-400">
-              {insights.triage.limitations.slice(0, 3).map((limitation) => (
-                <li key={limitation}>{limitation}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-[11px] leading-[1.75] text-zinc-400">
-              No limitations were identified in the available text.
-            </p>
-          )}
+    <section aria-label="Paper summary" className="triage-list">
+      {points.map(({ label, content }) => (
+        <article key={label}>
+          <h3>{label}</h3>
+          <p>{content || "Not reported in the available paper text."}</p>
         </article>
-      </div>
+      ))}
+      <article>
+        <h3>Limitations</h3>
+        {limitations.length ? (
+          <ul>
+            {limitations.slice(0, 3).map((limitation) => (
+              <li key={limitation}>{limitation}</li>
+            ))}
+          </ul>
+        ) : (
+          <p>No limitations were identified in the available text.</p>
+        )}
+      </article>
     </section>
   );
 }
@@ -501,8 +476,8 @@ export function MathSymbolsPanel({
               <div className="mb-2 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
                 {equation.name || `Equation ${index + 1}`}
               </div>
-              <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-black/20 px-3 py-2">
-                <MarkdownContent className="text-[12px]">
+              <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2">
+                <MarkdownContent className="mx-auto text-base">
                   {renderEquation(equation.latex)}
                 </MarkdownContent>
               </div>

@@ -1,0 +1,231 @@
+.discover {
+  --selection: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --control-shadow: 0 2px 5px rgb(39 31 17 / 4%);
+  overflow-wrap: anywhere;
+}
+.discover :is(button, select, input) { transition: color .15s, background-color .15s, border-color .15s; }
+.discover-masthead, .discover-modes, .discover-modes button, .discover-search,
+.discover-suggestions, .discover-filters header, .discover-filters h2, .discover-filters label,
+.discover-filter-switch, .discover-choice, .discover-counts, .discover-toolbar, .discover-pagination,
+.discover-chips, .discover-chips button, .radar-editor, .radar-editor footer, .radar-editor label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.discover-masthead {
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 28px;
+  flex-wrap: wrap;
+}
+.discover-modes {
+  padding: 4px;
+  border-radius: 12px;
+  gap: 3px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+}
+.discover-modes button {
+  min-height: 37px;
+  justify-content: center;
+  padding-inline: 15px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.discover-modes button:hover, .discover-filters label:hover { color: var(--ink); }
+.discover-modes button[aria-pressed=true] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgb(30 22 14 / 11%);
+}
+.discover-body {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(24px, 3vw, 44px);
+}
+.discover-filters {
+  position: sticky;
+  top: 86px;
+  padding: 20px;
+  max-height: calc(100dvh - 108px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.discover-filters header, .discover-toolbar, .discover-pagination { justify-content: space-between; }
+.discover-filters h2 { font-size: 16px; font-weight: 600; }
+.discover-filters header button, .discover-filter-switch span { font-size: 13px; color: var(--accent); }
+.discover-filters header button:hover, .discover-suggestions button:hover { text-decoration: underline; }
+.discover-filters fieldset {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.discover-filters legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font: 500 11px/1.4 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .1em;
+}
+.discover-filters label {
+  clear: both;
+  cursor: pointer;
+  min-height: 37px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.discover-filters label:has(:checked) { color: var(--accent); font-weight: 550; }
+.discover-filters small { margin-left: auto; font: 11px var(--font-mono); color: var(--faint); }
+.discover-filters input { width: 15px; height: 15px; flex: none; accent-color: var(--accent); cursor: pointer; }
+.discover-filters .discover-feed {
+  margin: 2px -8px;
+  padding-inline: 8px;
+  border-radius: 7px;
+  position: relative;
+}
+.discover-feed input { position: absolute; opacity: 0; }
+.discover-feed:focus-within { outline: 2px solid var(--accent); }
+.discover-feed:has(:checked) { background: var(--selection); }
+.discover-feed svg + svg { margin-left: auto; }
+.discover-filter-switch { display: none; }
+.discover-results { min-width: 0; scroll-margin-top: 84px; }
+.discover-search {
+  border-radius: 14px;
+  border: 1px solid var(--strong);
+  padding: 7px 7px 7px 17px;
+  background: var(--surface);
+  color: var(--muted);
+  box-shadow: var(--control-shadow);
+  transition: box-shadow .18s, border-color .18s;
+  gap: 12px;
+}
+.discover-search:focus-within, .radar-editor label:focus-within, .discover-choice:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.discover-search input, .radar-editor input {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  outline: none;
+  background: transparent;
+  font-size: 16px;
+  min-height: 39px;
+}
+.discover-search input::placeholder, .radar-editor input::placeholder { color: var(--faint); }
+.discover-search .studio-button { min-height: 42px; }
+.discover-suggestions {
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 12px 0 0 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.discover-suggestions button { color: var(--accent); min-height: 25px; }
+.discover-toolbar, .discover-pagination { flex-wrap: wrap; }
+.discover-toolbar { margin: 26px 0 14px; gap: 10px 18px; }
+.discover-toolbar h2, .discover-empty h2 { font: 500 26px/1.18 var(--font-serif); letter-spacing: -.025em; }
+.discover-counts { flex-wrap: wrap; gap: 5px 12px; flex: 1 1 240px; min-width: 0; }
+.discover-counts span, .discover-pagination span, .radar-details { color: var(--muted); font-size: 13px; }
+.discover-choice {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  padding-inline: 10px;
+  min-height: 37px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.discover-choice select {
+  cursor: pointer;
+  appearance: none;
+  background: transparent;
+  padding-right: 24px;
+  outline: none;
+  height: 35px;
+  width: 100%;
+  color: var(--ink);
+}
+.discover-choice option { background: var(--surface); }
+.discover-choice svg { flex: none; }
+.discover-choice svg:last-child { position: absolute; right: 10px; pointer-events: none; }
+.discover-chips { flex-wrap: wrap; }
+.discover-chips button {
+  background: var(--selection);
+  color: var(--accent);
+  font-size: 13px;
+  border-radius: 7px;
+  padding: 6px 10px;
+  text-align: left;
+  max-width: 100%;
+}
+.discover-chips button:hover { background: var(--surface-raised); color: var(--ink); }
+.discover-chips svg { flex: none; }
+.discover-list { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.discover-pagination { margin-top: 22px; }
+.discover-empty { text-align: center; padding: clamp(30px, 5vw, 68px) 20px; }
+.discover-empty > svg { margin: 0 auto 18px; color: var(--accent); }
+.discover-empty p { margin: 8px auto 0; color: var(--muted); max-width: 45ch; line-height: 1.65; }
+.discover-empty .studio-button { margin-top: 18px; }
+.discover-error { color: var(--color-rose-300); }
+.radar-editor { flex-direction: column; align-items: stretch; padding: 20px; gap: 12px; }
+.radar-editor label {
+  border: 1px solid var(--strong);
+  border-radius: 9px;
+  padding: 3px 6px 3px 12px;
+  color: var(--muted);
+}
+.radar-editor label button { min-height: 33px; padding: 5px 12px; font-size: 13px; }
+.radar-editor .discover-suggestions { margin: 0; }
+.radar-editor footer {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  justify-content: space-between;
+}
+.radar-details { margin-bottom: 16px; }
+.radar-details p + p { margin-top: 6px; }
+.radar-details [role=status] { color: var(--color-amber-300); }
+@media (max-width: 960px) {
+  .discover-body { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .discover-filter-switch {
+    display: flex;
+    font-size: 14px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    border-radius: 10px;
+    padding: 10px 14px;
+    min-height: 44px;
+  }
+  .discover-filter-switch svg:last-child { margin-left: auto; }
+  .discover-filter-switch[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+  .discover-filter-switch[aria-expanded=false] + .discover-filters { display: none; }
+  .discover-filters { position: static; max-height: none; padding: 16px; }
+  .discover-filters fieldset { margin-top: 12px; padding-top: 14px; }
+  .discover-filters .discover-domains { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+  .discover-filters .discover-domains legend { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .discover-masthead { margin-bottom: 18px; }
+  .discover-modes { width: 100%; }
+  .discover-modes button { flex: 1; padding-inline: 4px; font-size: 13px; gap: 6px; }
+  .discover-search { padding-left: 11px; gap: 8px; }
+  .discover-search .studio-button { padding-inline: 12px; }
+  .discover-search .studio-button span, .discover-modes .full-label { display: none; }
+  .discover-suggestions { gap: 3px 12px; }
+  .discover-toolbar { margin-top: 20px; }
+  .discover-toolbar h2 { font-size: 24px; }
+  .discover-toolbar .discover-choice { width: 100%; }
+  .discover-filters .discover-domains { grid-template-columns: 1fr; }
+  .discover-pagination .studio-button { padding-inline: 9px; gap: 3px; }
+  .radar-editor { padding: 14px; }
+}

@@ -2,20 +2,22 @@
 
 import {
   ArrowDownWideNarrow,
+  ArrowLeft,
   ArrowRight,
   BarChart3,
   CalendarDays,
+  Check,
   ChevronDown,
   Code2,
   Compass,
   Loader2,
   Radar,
   Search,
-  Sparkles,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PaperCard } from "@/components/paper-card";
 import { PaperCardSkeleton } from "@/components/skeletons";
 import {
@@ -23,604 +25,767 @@ import {
   discover,
   ingestPaper,
   researchRadar,
-  type PaperPreview,
+  type DiscoveryResponse,
   type ResearchRadarResponse,
 } from "@/lib/api";
+import "./discover.css";
 
-type ViewMode = "discover" | "radar";
-type FeedFilter = "all" | "code" | "benchmarks";
-const categoryOptions = ["cs.AI", "cs.LG", "cs.CL", "cs.CV", "stat.ML", "cs.CR"];
-const radarPresets = [
-  { label: "AI agents", topics: ["LLM agents", "tool use", "agentic planning"] },
-  { label: "RAG systems", topics: ["retrieval augmented generation", "vector search"] },
+const PAGE_SIZE = 12;
+const domains = [
+  ["cs.AI", "Artificial intelligence"],
+  ["cs.LG", "Machine learning"],
+  ["cs.CL", "Language"],
+  ["cs.CV", "Computer vision"],
+  ["stat.ML", "Statistical learning"],
+  ["cs.CR", "Security"],
+] as const;
+const feeds = [
+  { id: "all", label: "All papers", icon: Compass },
+  { id: "code", label: "With code", icon: Code2 },
+  { id: "benchmarks", label: "With benchmarks", icon: BarChart3 },
+] as const;
+const presets = [
+  {
+    label: "AI agents",
+    topics: ["LLM agents", "tool use", "agentic planning"],
+  },
+  {
+    label: "RAG systems",
+    topics: ["retrieval augmented generation", "vector search"],
+  },
   { label: "AI safety", topics: ["AI alignment", "model evaluation"] },
 ];
 
-export default function DiscoverPage() {
-  const router = useRouter();
-  const [mode, setMode] = useState<ViewMode>("discover");
-  const [query, setQuery] = useState("");
-  const [topics, setTopics] = useState<string[]>([]);
-  const [topicDraft, setTopicDraft] = useState("");
-  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
-  const [lookbackDays, setLookbackDays] = useState(30);
-  const [papers, setPapers] = useState<PaperPreview[]>([]);
-  const [total, setTotal] = useState(0);
-  const [radarSummary, setRadarSummary] = useState<ResearchRadarResponse | null>(
-    null,
-  );
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [feedFilter, setFeedFilter] = useState<FeedFilter>("all");
-  const [selectedTask, setSelectedTask] = useState("");
-  const [selectedMethod, setSelectedMethod] = useState("");
-  const [ingestingArxivId, setIngestingArxivId] = useState<string | null>(null);
-
-  useEffect(() => {
-    const searchParams = new URLSearchParams(window.location.search);
-    const urlQuery = searchParams.get("q");
-    const urlCategories = searchParams.getAll("category").filter(category => categoryOptions.includes(category));
-    const urlFilter = searchParams.get("filter");
-    setSelectedCategories(urlCategories);
-    setFeedFilter(urlFilter === "code" || urlFilter === "benchmarks" ? urlFilter : "all");
-    setSelectedTask(searchParams.get("task") ?? "");
-    setSelectedMethod(searchParams.get("method") ?? "");
-    if (urlQuery) {
-      setQuery(urlQuery);
-      void runDiscovery(urlQuery, urlCategories);
-    } else {
-      void runDiscovery("", urlCategories);
-    }
-    // Load the newest metadata papers once; requests are submitted again on filter changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  async function runDiscovery(searchQuery = query, categories = selectedCategories) {
-    setMode("discover");
-    setLoading(true);
-    setError(null);
-    setRadarSummary(null);
-    try {
-      const response = await discover({
-        query: searchQuery.trim(),
-        categories,
-        size: 12,
-        offset: 0,
-      });
-      setPapers(response.papers);
-      setTotal(response.total);
-    } catch (requestError) {
-      setError(
-        requestError instanceof ApiError
-          ? requestError.message
-          : "Could not load paper discovery results.",
-      );
-      setPapers([]);
-      setTotal(0);
-    } finally {
-      setLoading(false);
+function setFilters(changes: Record<string, string | string[]>) {
+  const url = new URL(window.location.href);
+  for (const [name, value] of Object.entries(changes)) {
+    url.searchParams.delete(name);
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item) url.searchParams.append(name, item);
     }
   }
+  window.history.replaceState(null, "", url);
+}
 
-  async function runRadar(event?: React.FormEvent<HTMLFormElement>) {
-    event?.preventDefault();
-    if (topics.length === 0) {
-      setError("Add at least one topic to run the radar.");
+function LoadingPapers() {
+  return (
+    <div className="discover-list" role="status" aria-label="Loading papers">
+      {Array.from({ length: 4 }, (_, i) => (
+        <PaperCardSkeleton key={i} />
+      ))}
+    </div>
+  );
+}
+
+export default function DiscoverPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="studio-page">
+          <LoadingPapers />
+        </div>
+      }
+    >
+      <Discovery />
+    </Suspense>
+  );
+}
+
+function Discovery() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const query = params.get("q") ?? "";
+  const task = params.get("task");
+  const method = params.get("method");
+  const feed =
+    feeds.find((item) => item.id === params.get("filter")) ?? feeds[0];
+  const pageNumber = Number(params.get("page"));
+  const page =
+    Number.isSafeInteger(pageNumber) && pageNumber > 0 ? pageNumber : 1;
+  const categoryKey = params.getAll("category").join(",");
+  // A linked paper may use an arXiv category outside the suggested domains.
+  const categories = useMemo(
+    () => Array.from(new Set(categoryKey.split(",").filter(id => /^[a-zA-Z-]+(?:\.[a-zA-Z-]+)?$/.test(id)))),
+    [categoryKey],
+  );
+  const availableDomains = [
+    ...domains,
+    ...categories.filter(id => !domains.some(([code]) => code === id)).map(id => [id, id] as const),
+  ];
+  const [isRadar, setIsRadar] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [searchText, setSearchText] = useState(query);
+  const [sort, setSort] = useState("default");
+  const [catalog, setCatalog] = useState<DiscoveryResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [ingesting, setIngesting] = useState(false);
+  const [topics, setTopics] = useState<string[]>([]);
+  const [draft, setDraft] = useState("");
+  const [days, setDays] = useState(30);
+  const [radar, setRadar] = useState<ResearchRadarResponse | null>(null);
+  const [radarLoading, setRadarLoading] = useState(false);
+  const [radarError, setRadarError] = useState("");
+
+  useEffect(() => {
+    setSearchText(query);
+    if (!query) setSort((value) => (value === "newest" ? "default" : value));
+  }, [query]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    setError("");
+    discover(
+      {
+        query: query.trim(),
+        categories,
+        size: PAGE_SIZE,
+        offset: (page - 1) * PAGE_SIZE,
+      },
+      signal,
+    )
+      .then((result) => {
+        if (!signal.aborted) setCatalog(result);
+      })
+      .catch((reason) => {
+        if (!signal.aborted) {
+          setCatalog(null);
+          setError(
+            reason instanceof ApiError
+              ? reason.message
+              : "Could not load papers. Please try again.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [query, categories, page, reload]);
+
+  function search(text: string) {
+    const q = text.trim();
+    setSearchText(q);
+    if (q === query && page === 1) setReload((attempt) => attempt + 1);
+    setFilters({ q, page: "" });
+  }
+
+  function goToPage(next: number) {
+    setFilters({ page: next > 1 ? String(next) : "" });
+    document
+      .getElementById("discovery-results")
+      ?.scrollIntoView({ block: "start" });
+  }
+
+  function clearFilters() {
+    setFilters(
+      isRadar
+        ? { category: "", page: "" }
+        : { category: "", page: "", method: "", task: "", filter: "" },
+    );
+    invalidateRadar();
+  }
+
+  function invalidateRadar() {
+    setRadar(null);
+    setRadarError("");
+  }
+
+  function addTopic() {
+    const topic = draft.trim().replace(/\s+/g, " ");
+    if (!topic) return;
+    if (topics.length >= 8) {
+      setRadarError("You can compare up to eight topics.");
       return;
     }
-    setMode("radar");
-    setLoading(true);
-    setError(null);
+    if (!topics.some((item) => item.toLowerCase() === topic.toLowerCase())) {
+      setTopics([...topics, topic]);
+      invalidateRadar();
+    }
+    setDraft("");
+  }
+
+  async function runRadar() {
+    if (!topics.length || radarLoading) return;
+    setRadarLoading(true);
+    invalidateRadar();
     try {
-      const response = await researchRadar({
+      const result = await researchRadar({
         topics,
-        categories: selectedCategories,
-        lookback_days: lookbackDays,
+        categories,
+        lookback_days: days,
         top_k: 12,
         per_topic_candidate_limit: 20,
       });
-      setRadarSummary(response);
-      setPapers(response.papers);
-      setTotal(response.result_count);
-    } catch (requestError) {
-      setError(
-        requestError instanceof ApiError
-          ? requestError.message
-          : "Could not load the Research Radar feed.",
+      setRadar(result);
+    } catch (reason) {
+      setRadarError(
+        reason instanceof ApiError
+          ? reason.message
+          : "Could not load Research Radar. Please try again.",
       );
-      setPapers([]);
-      setTotal(0);
     } finally {
-      setLoading(false);
+      setRadarLoading(false);
     }
   }
 
-  function toggleCategory(category: string) {
-    setSelectedCategories((current) =>
-      current.includes(category)
-        ? current.filter((value) => value !== category)
-        : [...current, category],
-    );
-  }
-
-  function updateFilterParam(name: string, value: string) {
-    const url = new URL(window.location.href);
-    if (value) url.searchParams.set(name, value);
-    else url.searchParams.delete(name);
-    window.history.replaceState(window.history.state, "", url);
-  }
-
-  function selectTask(task: string) {
-    setSelectedTask(task);
-    setSelectedMethod("");
-    updateFilterParam("task", task);
-    updateFilterParam("method", "");
-  }
-
-  function selectMethod(method: string) {
-    setSelectedMethod(method);
-    setSelectedTask("");
-    updateFilterParam("method", method);
-    updateFilterParam("task", "");
-  }
-
-  function clearInsightFilter() {
-    setSelectedTask("");
-    setSelectedMethod("");
-    updateFilterParam("task", "");
-    updateFilterParam("method", "");
-  }
-
-  function addTopic(topic = topicDraft) {
-    const normalized = topic.trim().replace(/\s+/g, " ");
-    if (!normalized || topics.some((item) => item.toLowerCase() === normalized.toLowerCase())) {
-      return;
-    }
-    if (topics.length >= 8) {
-      setError("Research Radar accepts up to 8 topics.");
-      return;
-    }
-    setTopics((current) => [...current, normalized]);
-    setTopicDraft("");
-    setError(null);
-  }
-
-  function applyPreset(preset: string[]) {
-    setTopics(preset);
-    setMode("radar");
-    setError(null);
-  }
-
-  async function ingestArxivPaper(arxivId: string) {
-    setIngestingArxivId(arxivId);
-    setError(null);
+  async function ingest(arxivId: string) {
+    setIngesting(true);
+    setError("");
     try {
       await ingestPaper(arxivId);
       router.push(`/papers/${encodeURIComponent(arxivId)}`);
-    } catch (requestError) {
+    } catch (reason) {
       setError(
-        requestError instanceof ApiError
-          ? requestError.message
+        reason instanceof ApiError
+          ? reason.message
           : "Could not fetch and index this arXiv paper.",
       );
     } finally {
-      setIngestingArxivId(null);
+      setIngesting(false);
     }
   }
 
-  const title =
-    mode === "radar" ? "Signals across your research frontier." : "Find the work behind your next idea.";
-  const arxivIdQuery =
-    mode === "discover" &&
-    /^\d{4}\.\d{4,5}(v\d+)?$/.test(query.trim())
-      ? query.trim()
-      : null;
-  const visiblePapers =
-    mode === "discover"
-      ? papers.filter((paper) => {
-          const insight = paper.insight_summary;
-          if (
-            feedFilter === "code" &&
-            !(insight?.has_code ?? paper.has_code ?? false)
-          ) {
-            return false;
-          }
-          if (
-            feedFilter === "benchmarks" &&
-            !((insight?.benchmarks_count ?? paper.benchmarks_count ?? 0) > 0)
-          ) {
-            return false;
-          }
-          if (
-            selectedTask &&
-            !insight?.tasks.some(
-              (task) => task.toLowerCase() === selectedTask.toLowerCase(),
-            )
-          ) {
-            return false;
-          }
-          if (
-            selectedMethod &&
-            !insight?.methods.some(
-              (method) => method.toLowerCase() === selectedMethod.toLowerCase(),
-            )
-          ) {
-            return false;
-          }
-          return true;
-        })
-      : papers;
+  const arxivId = /^\d{4}\.\d{4,5}(v\d+)?$/.test(query.trim())
+    ? query.trim()
+    : null;
+  const localFilters =
+    Number(Boolean(method || task)) + Number(feed.id !== "all");
+  const activeFilters = categories.length + (isRadar ? 0 : localFilters);
+  const results = (catalog?.papers ?? []).filter((paper) => {
+    const insight = paper.insight_summary;
+    if (feed.id === "code" && !(insight?.has_code ?? paper.has_code))
+      return false;
+    if (
+      feed.id === "benchmarks" &&
+      !(insight?.benchmarks_count ?? paper.benchmarks_count)
+    )
+      return false;
+    if (
+      task &&
+      !insight?.tasks.some((item) => item.toLowerCase() === task.toLowerCase())
+    )
+      return false;
+    if (
+      method &&
+      !insight?.methods.some(
+        (item) => item.toLowerCase() === method.toLowerCase(),
+      )
+    )
+      return false;
+    return true;
+  });
+  if (sort === "newest")
+    results.sort((a, b) => b.published_date.localeCompare(a.published_date));
+  if (sort === "title") results.sort((a, b) => a.title.localeCompare(b.title));
+  const total = catalog?.total ?? 0;
+  const pages = Math.ceil(total / PAGE_SIZE);
+  const papers = isRadar ? (radar?.papers ?? []) : results;
+  const busy = isRadar ? radarLoading : loading;
 
   return (
-    <div className="relative">
-      <div className="subtle-grid pointer-events-none absolute -inset-x-10 -top-8 h-[360px] opacity-40" />
-      <section className="relative mx-auto max-w-[920px] pb-10 pt-5 text-center sm:pt-12">
-        <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/15 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-300">
-          <Sparkles size={12} /> Research, refined
+    <div className="studio-page discover">
+      <header className="discover-masthead">
+        <div>
+          <p className="studio-kicker">Research catalog</p>
+          <h1 className="studio-title">
+            {isRadar ? "Research Radar" : "Discover papers"}
+          </h1>
+          <p className="studio-description">
+            {isRadar
+              ? "Rank recent papers across the topics you follow."
+              : "Search by title, keyword, or arXiv ID."}
+          </p>
         </div>
-        <h1 className="mx-auto max-w-[790px] text-3xl font-semibold leading-[1.13] tracking-[-0.045em] text-zinc-50 sm:text-[48px]">
-          {title}
-        </h1>
-        <p className="mx-auto mt-4 max-w-[590px] text-sm leading-6 text-zinc-400">
-          Explore arXiv metadata, fuse topic signals, and open any paper into an
-          evidence-first workbench.
-        </p>
-
-        <div className="relative mx-auto mt-8 grid w-full max-w-[410px] grid-cols-2 rounded-xl border border-zinc-800 bg-zinc-950/70 p-1">
-          <span
-            aria-hidden="true"
-            className={`pointer-events-none absolute bottom-1 left-1 h-[calc(100%-8px)] w-[calc(50%-4px)] rounded-lg bg-zinc-800 shadow-sm transition-transform duration-300 ease-out ${
-              mode === "radar" ? "translate-x-full" : ""
-            }`}
-          />
+        <div
+          className="discover-modes"
+          role="group"
+          aria-label="Discovery mode"
+        >
           <button
             type="button"
-            onClick={() => setMode("discover")}
-            className={`focus-ring relative z-10 inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs transition-colors sm:px-4 ${
-              mode === "discover"
-                ? "text-zinc-100"
-                : "text-zinc-400 hover:text-zinc-300"
-            }`}
+            aria-pressed={!isRadar}
+            onClick={() => setIsRadar(false)}
           >
-            <Search size={14} /> Keyword discovery
+            <Search size={16} />
+            <span>
+              <span className="full-label">Keyword </span>Search
+            </span>
           </button>
           <button
             type="button"
-            onClick={() => setMode("radar")}
-            className={`focus-ring relative z-10 inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs transition-colors sm:px-4 ${
-              mode === "radar"
-                ? "text-zinc-100"
-                : "text-zinc-400 hover:text-zinc-300"
-            }`}
+            aria-pressed={isRadar}
+            onClick={() => setIsRadar(true)}
           >
-            <Radar size={14} /> Research Radar
+            <Radar size={17} />
+            Research Radar
           </button>
         </div>
-      </section>
-
-      <section className="surface-card relative mx-auto max-w-[920px] rounded-2xl p-4 sm:p-5">
-        {mode === "discover" ? (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void runDiscovery();
-            }}
-          >
-            <label htmlFor="discover-query" className="sr-only">
-              Search paper titles and abstracts
-            </label>
-            <div className="flex items-center gap-3">
-              <Search size={18} className="ml-1 shrink-0 text-zinc-400" />
-              <input
-                id="discover-query"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search research topics, methods, or paper titles..."
-                className="h-10 min-w-0 flex-1 bg-transparent text-sm text-zinc-100 outline-none placeholder:text-zinc-400"
-              />
+      </header>
+      <div className="discover-body">
+        <button
+          type="button"
+          aria-expanded={showFilters}
+          aria-controls="discovery-filters"
+          className="discover-filter-switch"
+          onClick={() => setShowFilters((open) => !open)}
+        >
+          <SlidersHorizontal size={16} />
+          Filters
+          <span>
+            {isRadar
+              ? `Last ${days} days`
+              : activeFilters
+                ? `${activeFilters} active`
+                : "All papers"}
+          </span>
+          <ChevronDown size={15} />
+        </button>
+        <aside
+          className="studio-panel discover-filters"
+          id="discovery-filters"
+          aria-label="Filter papers"
+        >
+          <header>
+            <h2>
+              <SlidersHorizontal size={16} />
+              Filters
+            </h2>
+            {activeFilters > 0 && (
               <button
-                type="submit"
-                disabled={loading}
-                className="focus-ring flex h-9 items-center gap-2 rounded-lg bg-cyan-500 px-3.5 text-xs font-medium text-zinc-950 transition hover:bg-cyan-400 disabled:opacity-50"
+                type="button"
+                disabled={radarLoading}
+                onClick={clearFilters}
               >
-                {loading ? <Loader2 size={14} className="animate-spin" /> : "Search"}
-                {!loading && <ArrowRight size={13} />}
+                Clear filters
               </button>
-            </div>
-          </form>
-        ) : (
-          <form onSubmit={(event) => void runRadar(event)}>
-            <div className="flex flex-wrap gap-2">
-              {topics.map((topic) => (
-                <span
-                  key={topic}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 bg-cyan-500/15 py-1.5 pl-2.5 pr-1.5 text-xs text-cyan-300"
+            )}
+          </header>
+          {isRadar ? (
+            <fieldset disabled={radarLoading}>
+              <legend>Publication date</legend>
+              <label className="discover-choice">
+                <CalendarDays size={15} />
+                <select
+                  aria-label="Radar publication window"
+                  value={days}
+                  onChange={(e) => {
+                    setDays(Number(e.target.value));
+                    invalidateRadar();
+                  }}
                 >
-                  {topic}
-                  <button
-                    type="button"
-                    aria-label={`Remove ${topic}`}
-                    onClick={() => setTopics((current) => current.filter((value) => value !== topic))}
-                    className="rounded p-0.5 text-cyan-300 hover:bg-white/10 hover:text-white"
-                  >
-                    <X size={12} />
-                  </button>
-                </span>
+                  {[7, 30, 90, 180, 365].map((n) => (
+                    <option key={n} value={n}>
+                      Last {n} days
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={15} />
+              </label>
+            </fieldset>
+          ) : (
+            <fieldset>
+              <legend>On this page</legend>
+              {feeds.map(({ id, label, icon: Icon }) => (
+                <label key={id} className="discover-feed">
+                  <input
+                    type="radio"
+                    name="feed"
+                    checked={feed.id === id}
+                    onChange={() =>
+                      setFilters({ filter: id === "all" ? "" : id })
+                    }
+                  />
+                  <Icon size={16} />
+                  {label}
+                  {feed.id === id && <Check size={14} />}
+                </label>
               ))}
-              <input
-                value={topicDraft}
-                onChange={(event) => setTopicDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && topicDraft.trim()) {
-                    event.preventDefault();
-                    addTopic();
+            </fieldset>
+          )}
+          <fieldset className="discover-domains" disabled={radarLoading}>
+            <legend>Research domains</legend>
+            {availableDomains.map(([id, label]) => (
+              <label key={id}>
+                <input
+                  type="checkbox"
+                  checked={categories.includes(id)}
+                  onChange={(e) => {
+                    setFilters({
+                      category: e.target.checked
+                        ? [...categories, id]
+                        : categories.filter((item) => item !== id),
+                      page: "",
+                    });
+                    invalidateRadar();
+                  }}
+                />
+                {label}
+                {label !== id && <small>{id}</small>}
+              </label>
+            ))}
+          </fieldset>
+        </aside>
+        <div className="discover-results" id="discovery-results">
+          {isRadar ? (
+            <form
+              className="studio-panel radar-editor"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runRadar();
+              }}
+            >
+              {topics.length > 0 && (
+                <div className="discover-chips">
+                  {topics.map((topic) => (
+                    <button
+                      key={topic}
+                      type="button"
+                      aria-label={`Remove ${topic}`}
+                      disabled={radarLoading}
+                      onClick={() => {
+                        setTopics(topics.filter((value) => value !== topic));
+                        invalidateRadar();
+                      }}
+                    >
+                      {topic}
+                      <X size={14} />
+                    </button>
+                  ))}
+                </div>
+              )}
+              <label>
+                <Radar size={18} />
+                <input
+                  aria-label="Add a research topic"
+                  disabled={radarLoading}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && draft.trim()) {
+                      e.preventDefault();
+                      addTopic();
+                    }
+                  }}
+                  placeholder={
+                    topics.length ? "Add another topic" : "Add a research topic"
                   }
-                }}
-                placeholder={topics.length ? "Add another topic..." : "Add a research topic..."}
-                aria-label="Add a research topic"
-                className="h-8 min-w-[180px] flex-1 bg-transparent px-1 text-xs text-zinc-100 outline-none placeholder:text-zinc-400"
-              />
-              {topicDraft.trim() && (
+                />
                 <button
                   type="button"
-                  onClick={() => addTopic()}
-                  className="rounded-md px-2 text-[11px] text-indigo-300 hover:bg-cyan-500/15"
+                  className="studio-button secondary"
+                  disabled={radarLoading || !draft.trim()}
+                  onClick={addTopic}
                 >
                   Add
                 </button>
-              )}
-              <button
-                type="submit"
-                disabled={loading || topics.length === 0}
-                className="focus-ring ml-auto flex h-9 shrink-0 items-center gap-2 rounded-lg bg-indigo-400 px-3.5 text-xs font-semibold text-indigo-950 transition hover:bg-indigo-300 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {loading ? <Loader2 size={14} className="animate-spin" /> : <Radar size={14} />}
-                Run radar
-              </button>
-            </div>
-          </form>
-        )}
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800 pt-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[10px] text-zinc-400">Categories</span>
-            {categoryOptions.map((category) => {
-              const active = selectedCategories.includes(category);
-              return (
-                <button
-                  type="button"
-                  key={category}
-                  onClick={() => toggleCategory(category)}
-                  className={`focus-ring rounded-md border px-2 py-1 font-mono text-[10px] transition ${
-                    active
-                      ? "border-cyan-500/30 bg-cyan-500/15 text-indigo-200"
-                      : "border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-400"
-                  }`}
-                >
-                  {category}
-                </button>
-              );
-            })}
-          </div>
-          {mode === "radar" && (
-            <label className="flex items-center gap-2 text-[10px] text-zinc-400">
-              <CalendarDays size={12} />
-              <span>Last</span>
-              <select
-                value={lookbackDays}
-                onChange={(event) => setLookbackDays(Number(event.target.value))}
-                className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] text-zinc-300 outline-none"
-              >
-                {[7, 30, 90, 180, 365].map((days) => (
-                  <option key={days} value={days}>
-                    {days} days
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-
-        {mode === "radar" && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-zinc-800 pt-3">
-            <span className="text-[10px] text-zinc-400">Try a preset</span>
-            {radarPresets.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => applyPreset(preset.topics)}
-                className="rounded-md px-2 py-1 text-[10px] text-zinc-400 transition hover:bg-zinc-800/70 hover:text-zinc-200"
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {mode === "discover" && (
-        <div className="mx-auto mt-4 flex max-w-[920px] flex-wrap items-center gap-2 text-[10px] text-zinc-400">
-          <span>Suggested:</span>
-          {["large language models", "diffusion models", "AI agents"].map((item) => (
-            <button
-              type="button"
-              key={item}
-              onClick={() => {
-                setQuery(item);
-                void runDiscovery(item);
-              }}
-              className="rounded-full border border-zinc-800 px-2.5 py-1 transition hover:border-zinc-700 hover:text-zinc-300"
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {error && (
-        <div className="mx-auto mt-6 flex max-w-[920px] items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/15 p-3 text-xs text-rose-300">
-          <X size={14} className="mt-0.5 shrink-0" />
-          {error}
-        </div>
-      )}
-
-      {mode === "radar" && (
-        <div className="mx-auto mt-8 flex max-w-[1200px] items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-medium text-zinc-200">Research signals</h2>
-            {radarSummary && (
-              <p className="mt-1 text-[11px] text-zinc-400">
-                {radarSummary.date_window.start_date} – {radarSummary.date_window.end_date}
-                <span className="mx-2 text-zinc-400">·</span>
-                {radarSummary.fusion_method}
-              </p>
-            )}
-          </div>
-          {radarSummary?.warnings.map((warning) => (
-            <span key={warning.topic} className="text-[10px] text-amber-300">
-              {warning.topic}: {warning.message}
-            </span>
-          ))}
-        </div>
-      )}
-
-      <section className="mx-auto mt-8 max-w-[1200px]">
-        {mode === "discover" && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label="Filter papers"
-              className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950/70 p-1"
-            >
-              {(
-                [
-                  { id: "all", label: "All Papers", icon: Compass },
-                  { id: "code", label: "With Code", icon: Code2 },
-                  { id: "benchmarks", label: "With Benchmarks", icon: BarChart3 },
-                ] as const
-              ).map((tab) => {
-                const Icon = tab.icon;
-                const active = feedFilter === tab.id;
-                return (
+              </label>
+              <div className="discover-suggestions">
+                Try a preset
+                {presets.map((preset) => (
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={active}
-                    key={tab.id}
-                    onClick={() => setFeedFilter(tab.id)}
-                    className={`focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-[10px] transition ${
-                      active
-                        ? "bg-zinc-800 text-zinc-100 shadow-sm"
-                        : "text-zinc-400 hover:text-zinc-300"
-                    }`}
+                    key={preset.label}
+                    disabled={radarLoading}
+                    onClick={() => {
+                      setTopics(preset.topics);
+                      setDraft("");
+                      invalidateRadar();
+                    }}
                   >
-                    <Icon size={12} />
-                    {tab.label}
+                    {preset.label}
                   </button>
-                );
-              })}
-            </div>
-            {(selectedTask || selectedMethod) && (
-              <button
-                type="button"
-                onClick={clearInsightFilter}
-                className="focus-ring inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2.5 py-1.5 text-[10px] text-cyan-300 transition hover:border-cyan-500/30"
-              >
-                {selectedTask ? `Task: ${selectedTask}` : `Method: ${selectedMethod}`}
-                <X size={11} />
-              </button>
-            )}
-          </div>
-        )}
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            {mode === "radar" ? (
-              <Radar size={15} className="text-indigo-300" />
-            ) : (
-              <Compass size={15} className="text-indigo-300" />
-            )}
-            <h2 className="text-sm font-medium text-zinc-200">
-              {mode === "radar"
-                ? "Ranked topic matches"
-                : query
-                  ? `Results for “${query}”`
-                  : "Recently indexed papers"}
-            </h2>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 font-mono text-[10px] text-zinc-400">
-              <ArrowDownWideNarrow size={12} />
-              {visiblePapers.length < papers.length || selectedTask || selectedMethod
-                ? `${visiblePapers.length} of ${total}`
-                : `${total}`} papers
-            </div>
-          </div>
-        </div>
-
-        {loading ? (
-          <div
-            className="space-y-3"
-            aria-label="Loading papers"
-            role="status"
-          >
-            {Array.from({ length: 6 }, (_, index) => (
-              <PaperCardSkeleton key={`loading-paper-${index}`} />
-            ))}
-            <span className="sr-only">Finding relevant research...</span>
-          </div>
-        ) : visiblePapers.length > 0 ? (
-          <div className="space-y-3">
-            {visiblePapers.map((paper, index) => (
-              <PaperCard
-                key={paper.arxiv_id}
-                paper={paper}
-                index={index}
-                onSelectMethod={selectMethod}
-              />
-            ))}
-          </div>
-        ) : (
-          !error && (
-            <div className="surface-card rounded-xl px-5 py-12 text-center">
-              <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-400">
-                {mode === "radar" ? <Radar size={18} /> : <Search size={18} />}
+                ))}
               </div>
-              <p className="text-sm text-zinc-400">
-                {mode === "discover" &&
-                (feedFilter === "code" ||
-                  feedFilter === "benchmarks" ||
-                  selectedTask ||
-                  selectedMethod)
-                  ? "No papers match these filters"
-                  : "No papers found"}
-              </p>
-              <p className="mt-1 text-xs text-zinc-400">
-                {mode === "discover" &&
-                (feedFilter !== "all" || selectedTask || selectedMethod)
-                  ? "Try another feed tab or clear the active task or method filter."
-                  : "Try broader keywords or remove a category filter."}
-              </p>
-              {arxivIdQuery && visiblePapers.length === 0 && (
+              {radarError && (
+                <p className="discover-error" role="alert">
+                  {radarError}
+                </p>
+              )}
+              <footer>
+                <span>{topics.length} of 8 topics</span>
+                <button
+                  type="submit"
+                  className="studio-button"
+                  disabled={
+                    radarLoading || !topics.length || Boolean(draft.trim())
+                  }
+                >
+                  {radarLoading ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Radar size={16} />
+                  )}
+                  Run radar
+                </button>
+              </footer>
+            </form>
+          ) : (
+            <>
+              <form
+                className="discover-search"
+                role="search"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  search(searchText);
+                }}
+              >
+                <Search size={19} />
+                <input
+                  id="discover-query"
+                  aria-label="Search paper titles and abstracts"
+                  type="search"
+                  maxLength={500}
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  placeholder="Search papers and methods"
+                />
+                <button
+                  className="studio-button"
+                  type="submit"
+                  disabled={loading}
+                  aria-label="Search papers"
+                >
+                  <span>Search</span>
+                  {loading ? (
+                    <Loader2 className="animate-spin" size={16} />
+                  ) : (
+                    <ArrowRight size={16} />
+                  )}
+                </button>
+              </form>
+              <div className="discover-suggestions">
+                Try
+                {["large language models", "diffusion models", "AI agents"].map(
+                  (item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => search(item)}
+                    >
+                      {item}
+                    </button>
+                  ),
+                )}
+              </div>
+            </>
+          )}
+          <div className="discover-toolbar">
+            <div className="discover-counts" aria-live="polite">
+              <h2>
+                {isRadar
+                  ? "Ranked matches"
+                  : query
+                    ? `Results for “${query}”`
+                    : "Latest papers"}
+              </h2>
+              {!busy &&
+                (isRadar
+                  ? radar && (
+                      <span>
+                        {radar.result_count} of {radar.total_candidates}{" "}
+                        candidates
+                      </span>
+                    )
+                  : catalog && (
+                      <span>
+                        {localFilters
+                          ? `${papers.length} on this page`
+                          : `${total.toLocaleString("en")} ${total === 1 ? "paper" : "papers"}`}
+                      </span>
+                    ))}
+            </div>
+            {!isRadar && (
+              <label className="discover-choice">
+                <ArrowDownWideNarrow size={16} />
+                <select
+                  aria-label="Sort papers on this page"
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value)}
+                >
+                  <option value="default">
+                    {query ? "Relevance" : "Newest first"}
+                  </option>
+                  {query && <option value="newest">Newest on page</option>}
+                  <option value="title">Title A–Z on page</option>
+                </select>
+                <ChevronDown size={15} />
+              </label>
+            )}
+          </div>
+          {!isRadar && activeFilters > 0 && (
+            <div className="discover-chips mb-4">
+              {feed.id !== "all" && (
                 <button
                   type="button"
-                  disabled={ingestingArxivId !== null}
-                  onClick={() => void ingestArxivPaper(arxivIdQuery)}
-                  className="focus-ring mt-4 inline-flex items-center gap-2 rounded-lg border border-indigo-300/20 bg-indigo-300/[0.07] px-3 py-2 text-xs font-medium text-indigo-100 transition hover:border-indigo-300/35 hover:bg-indigo-300/[0.11] disabled:cursor-wait disabled:opacity-60"
+                  onClick={() => setFilters({ filter: "" })}
                 >
-                  {ingestingArxivId === arxivIdQuery ? (
-                    <Loader2 size={13} className="animate-spin" />
-                  ) : (
-                    <ArrowRight size={13} />
-                  )}
-                  {ingestingArxivId === arxivIdQuery
-                    ? "Fetching & indexing..."
-                    : `Fetch & Index arXiv:${arxivIdQuery}`}
+                  {feed.label} <X size={13} />
                 </button>
               )}
+              {(task || method) && (
+                <button
+                  type="button"
+                  onClick={() => setFilters({ task: "", method: "" })}
+                >
+                  {task ? `Task · ${task}` : `Method · ${method}`}{" "}
+                  <X size={13} />
+                </button>
+              )}
+              {categories.map((id) => (
+                <button
+                  type="button"
+                  key={id}
+                  disabled={radarLoading}
+                  onClick={() => {
+                    setFilters({
+                      category: categories.filter((item) => item !== id),
+                      page: "",
+                    });
+                    invalidateRadar();
+                  }}
+                >
+                  {id}
+                  <X size={13} />
+                </button>
+              ))}
             </div>
-          )
-        )}
-      </section>
+          )}
+          {isRadar && radar && (
+            <div className="radar-details">
+              <p>
+                {radar.date_window.start_date} – {radar.date_window.end_date} ·{" "}
+                {radar.fusion_method.replaceAll("_", " ")}
+              </p>
+              {radar.warnings.map((warning) => (
+                <p key={warning.topic} role="status">
+                  {warning.topic} · {warning.message}
+                </p>
+              ))}
+            </div>
+          )}
+          {busy ? (
+            <LoadingPapers />
+          ) : !isRadar && error ? (
+            <div className="studio-panel discover-empty" role="alert">
+              <h2>Couldn’t load papers</h2>
+              <p>{error}</p>
+              <button
+                className="studio-button secondary"
+                onClick={() => setReload((i) => i + 1)}
+              >
+                Retry search
+              </button>
+            </div>
+          ) : papers.length ? (
+            <div className="discover-list">
+              {papers.map((paper, i) => (
+                <PaperCard
+                  key={paper.arxiv_id}
+                  paper={paper}
+                  index={i}
+                  onSelectMethod={
+                    isRadar
+                      ? undefined
+                      : (value) => setFilters({ method: value, task: "" })
+                  }
+                />
+              ))}
+            </div>
+          ) : (
+            <section className="studio-panel discover-empty">
+              {isRadar ? (
+                <Radar size={32} strokeWidth={1.4} />
+              ) : (
+                <Search size={28} />
+              )}
+              {isRadar && !radar ? (
+                <>
+                  <h2>
+                    {topics.length
+                      ? "Ready to compare topics"
+                      : "What are you following?"}
+                  </h2>
+                  <p>
+                    {topics.length
+                      ? "Run Radar to see the strongest matches for your topics."
+                      : "Add a topic or choose a preset above. Radar ranks papers from the selected date range."}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2>
+                    {localFilters && !isRadar
+                      ? "No matches on this page"
+                      : "No matching papers"}
+                  </h2>
+                  <p>
+                    {isRadar
+                      ? "Try different topics or a wider date range."
+                      : localFilters
+                        ? "Try another page or remove a filter."
+                        : "Try a broader search or a different research domain."}
+                  </p>
+                  {activeFilters > 0 && (
+                    <button
+                      type="button"
+                      className="studio-button secondary"
+                      onClick={clearFilters}
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                  {!isRadar && arxivId && !total && (
+                    <button
+                      type="button"
+                      disabled={ingesting}
+                      className="studio-button"
+                      onClick={() => void ingest(arxivId)}
+                    >
+                      {ingesting ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : (
+                        <ArrowRight size={15} />
+                      )}
+                      {ingesting
+                        ? "Fetching and indexing…"
+                        : `Fetch and index arXiv ${arxivId}`}
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+          {!isRadar && !loading && !error && (pages > 1 || page > 1) && (
+            <nav
+              className="discover-pagination"
+              aria-label="Paper result pages"
+            >
+              <button
+                className="studio-button secondary"
+                disabled={page <= 1}
+                onClick={() => goToPage(page - 1)}
+              >
+                <ArrowLeft size={14} />
+                Previous
+              </button>
+              <span>
+                Page {page} of {pages}
+              </span>
+              <button
+                className="studio-button secondary"
+                disabled={page >= pages}
+                onClick={() => goToPage(page + 1)}
+              >
+                Next
+                <ArrowRight size={14} />
+              </button>
+            </nav>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

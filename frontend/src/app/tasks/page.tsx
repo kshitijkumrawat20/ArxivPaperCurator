@@ -3,11 +3,15 @@
 import {
   ArrowUpRight,
   BarChart3,
-  Loader2,
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  Database,
   Search,
   Trophy,
 } from "lucide-react";
 import Link from "next/link";
+import styles from "./leaderboards.module.css";
 import { useEffect, useMemo, useState } from "react";
 import {
   ApiError,
@@ -22,6 +26,10 @@ type TaskCount = {
   datasets: Set<string>;
   entries: number;
 };
+
+function countLabel(value: number, noun: string) {
+  return `${value.toLocaleString("en")} ${noun}${value === 1 ? "" : "s"}`;
+}
 
 function normalizeTask(task: string): string {
   return task.trim().toLocaleLowerCase();
@@ -79,6 +87,7 @@ export default function TasksPage() {
   const [summary, setSummary] = useState<TasksSummaryResponse | null>(null);
   const [selectedTask, setSelectedTask] = useState("");
   const [selectedDataset, setSelectedDataset] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [taskSearch, setTaskSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -86,16 +95,20 @@ export default function TasksPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const requestedTask = new URLSearchParams(window.location.search).get("task");
+    const requestedTask = new URLSearchParams(window.location.search).get(
+      "task",
+    );
 
     setLoading(true);
     setError(null);
     getTasksSummary(controller.signal)
       .then((response) => {
+        if (controller.signal.aborted) return;
         setSummary(response);
         const matchingTask = requestedTask
           ? response.groups.find(
-              (group) => normalizeTask(group.task) === normalizeTask(requestedTask),
+              (group) =>
+                normalizeTask(group.task) === normalizeTask(requestedTask),
             )?.task
           : undefined;
         const initialTask = matchingTask ?? response.groups[0]?.task ?? "";
@@ -137,7 +150,9 @@ export default function TasksPage() {
   }, [summary]);
 
   const matchingTasks = taskCounts.filter((task) =>
-    task.name.toLocaleLowerCase().includes(taskSearch.trim().toLocaleLowerCase()),
+    task.name
+      .toLocaleLowerCase()
+      .includes(taskSearch.trim().toLocaleLowerCase()),
   );
   const taskGroups = (summary?.groups ?? []).filter(
     (group) => normalizeTask(group.task) === normalizeTask(selectedTask),
@@ -152,227 +167,197 @@ export default function TasksPage() {
   function chooseTask(task: string) {
     setSelectedTask(task);
     setSelectedDataset("");
+    setPickerOpen(false);
     updateTaskUrl(task);
+    requestAnimationFrame(() => {
+      if (window.matchMedia("(max-width: 820px)").matches) {
+        document.getElementById("select-task")?.focus({ preventScroll: true });
+      }
+    });
   }
 
+  const totalResults = taskCounts.reduce((sum, task) => sum + task.entries, 0);
+  const visibleResults = visibleGroups.reduce(
+    (sum, group) => sum + group.results.length,
+    0,
+  );
+
   return (
-    <main className="mx-auto max-w-[1320px] pb-12 pt-5 sm:pt-8">
-      <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
+    <div className="studio-page">
+      <header className={styles.intro}>
         <div>
-          <div className="mb-2 inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-300">
-            <Trophy size={13} /> Research benchmarks
-          </div>
-          <h1 className="text-2xl font-semibold tracking-[-0.035em] text-zinc-50 sm:text-3xl">
-            Tasks & Leaderboards
-          </h1>
-          <p className="mt-2 max-w-2xl text-xs leading-5 text-zinc-400 sm:text-sm">
-            Compare reported paper results by task, dataset, and metric.
+          <p className="studio-kicker">
+            <Trophy size={14} className="inline mr-2" />
+            Benchmarks
+          </p>
+          <h1 className="studio-title">Tasks &amp; leaderboards</h1>
+          <p className="studio-description">
+            Compare reported results across papers, datasets and metrics.
           </p>
         </div>
-        {summary && (
-          <div className="font-mono text-[10px] text-zinc-400">
-            {summary.total_groups} task-dataset groups
-          </div>
+        {summary && !loading && !error && taskCounts.length > 0 && (
+          <dl className={styles.counts} aria-label="Benchmark catalog">
+            <div>
+              <dt>Tasks</dt>
+              <dd>{taskCounts.length.toLocaleString("en")}</dd>
+            </div>
+            <div>
+              <dt>Groups</dt>
+              <dd>{summary.total_groups.toLocaleString("en")}</dd>
+            </div>
+            <div>
+              <dt>Results</dt>
+              <dd>{totalResults.toLocaleString("en")}</dd>
+            </div>
+          </dl>
         )}
       </header>
 
       {loading ? (
         <div
+          className={`studio-panel ${styles.loading}`}
           role="status"
-          aria-label="Loading task leaderboards"
-          className="surface-card flex min-h-56 items-center justify-center rounded-xl text-xs text-zinc-400"
+          aria-label="Loading benchmark results"
         >
-          <Loader2 size={16} className="mr-2 animate-spin text-indigo-300" />
-          Loading benchmark results…
+          {Array.from({ length: 6 }, (_, row) => (
+            <div key={row} className="skeleton-shimmer" />
+          ))}
         </div>
       ) : error ? (
-        <div className="surface-card rounded-xl border border-rose-500/30 p-6 text-center">
-          <p className="text-sm text-rose-300">{error}</p>
+        <div className={`studio-panel ${styles.empty}`} role="alert">
+          <h2>Benchmarks unavailable</h2>
+          <p>{error}</p>
           <button
             type="button"
+            className="studio-button secondary"
             onClick={() => setReloadKey((key) => key + 1)}
-            className="focus-ring mt-4 rounded-lg border border-zinc-700 px-3 py-2 text-xs text-zinc-300 transition hover:bg-zinc-800"
           >
             Try again
           </button>
         </div>
-      ) : taskCounts.length === 0 ? (
-        <div className="surface-card rounded-xl px-5 py-14 text-center">
-          <BarChart3 size={22} className="mx-auto mb-3 text-zinc-400" />
-          <h2 className="text-sm font-medium text-zinc-300">
-            No benchmarks extracted yet
-          </h2>
-          <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-zinc-400">
-            As papers are enriched, their reported tasks and benchmark results
-            will appear here.
-          </p>
-          <Link
-            href="/discover"
-            className="focus-ring mt-5 inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-2 text-xs font-medium text-zinc-950 transition hover:bg-white"
-          >
-            Browse papers <ArrowUpRight size={13} />
+      ) : !taskCounts.length ? (
+        <div className={`studio-panel ${styles.empty}`}>
+          <BarChart3 size={24} />
+          <h2>No benchmarks yet</h2>
+          <p>Results will appear here as papers are processed.</p>
+          <Link href="/discover" className="studio-button secondary">
+            Browse papers <ArrowUpRight size={15} />
           </Link>
         </div>
       ) : (
-        <div className="grid items-start gap-5 lg:grid-cols-[250px_minmax(0,1fr)]">
-          <aside className="surface-card rounded-xl p-3 lg:sticky lg:top-5">
-            <label className="flex h-9 items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-2.5">
-              <Search size={13} className="shrink-0 text-zinc-400" />
-              <input
-                value={taskSearch}
-                onChange={(event) => setTaskSearch(event.target.value)}
-                placeholder="Search tasks"
-                aria-label="Search tasks"
-                className="min-w-0 flex-1 bg-transparent text-xs text-zinc-200 outline-none placeholder:text-zinc-400"
-              />
-            </label>
-            <div className="mt-3 flex items-center justify-between px-1 text-[9px] font-mono uppercase tracking-[0.12em] text-zinc-400">
-              <span>Tasks</span>
-              <span>{matchingTasks.length}</span>
-            </div>
-            <nav
-              aria-label="Benchmark tasks"
-              className="mt-2 max-h-[55vh] space-y-1 overflow-y-auto"
+        <div className={styles.layout}>
+          <aside className={styles.sidebar}>
+            <button
+              id="select-task"
+              className={styles.selection}
+              type="button"
+              aria-expanded={pickerOpen}
+              aria-controls="task-picker"
+              onClick={() => setPickerOpen((open) => !open)}
             >
-              {matchingTasks.map((task) => {
-                const active =
-                  normalizeTask(task.name) === normalizeTask(selectedTask);
-                return (
+              Task <span>{selectedTask}</span>
+              <ChevronDown size={16} />
+            </button>
+            <div id="task-picker">
+              <label className={styles.search}>
+                <Search size={16} />
+                <input
+                  type="search"
+                  value={taskSearch}
+                  onChange={(event) => setTaskSearch(event.target.value)}
+                  placeholder="Search tasks"
+                  aria-label="Search tasks"
+                />
+              </label>
+              <div className={styles.taskLabel}>
+                <span>Tasks</span>
+                <span>{matchingTasks.length.toLocaleString("en")}</span>
+              </div>
+              <nav className={styles.taskList} aria-label="Benchmark tasks">
+                {matchingTasks.map((task) => (
                   <button
                     type="button"
                     key={task.name}
                     onClick={() => chooseTask(task.name)}
-                    aria-current={active ? "page" : undefined}
-                    className={`focus-ring w-full rounded-lg border px-2.5 py-2 text-left transition ${
-                      active
-                        ? "border-cyan-500/30 bg-cyan-500/15 text-zinc-100"
-                        : "border-transparent text-zinc-400 hover:border-zinc-800 hover:bg-zinc-900/70 hover:text-zinc-200"
-                    }`}
+                    aria-current={
+                      normalizeTask(task.name) === normalizeTask(selectedTask)
+                        ? "page"
+                        : undefined
+                    }
                   >
-                    <span className="block truncate text-[11px] font-medium">
-                      {task.name}
-                    </span>
-                    <span className="mt-1 flex items-center gap-2 font-mono text-[9px] text-zinc-400">
-                      <span>{task.datasets.size} datasets</span>
-                      <span className="text-zinc-400">·</span>
-                      <span>{task.entries} results</span>
+                    <strong>{task.name}</strong>
+                    <span>
+                      {countLabel(task.datasets.size, "dataset")} ·{" "}
+                      {countLabel(task.entries, "result")}
                     </span>
                   </button>
-                );
-              })}
-              {matchingTasks.length === 0 && (
-                <p className="px-2.5 py-5 text-center text-[10px] text-zinc-400">
-                  No matching tasks.
-                </p>
-              )}
-            </nav>
+                ))}
+                {!matchingTasks.length && (
+                  <p role="status">No matching tasks. Try a shorter name.</p>
+                )}
+              </nav>
+            </div>
           </aside>
 
-          <section className="min-w-0">
-            {selectedTask && (
-              <>
-                <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <div className="font-mono text-[9px] uppercase tracking-[0.13em] text-zinc-400">
-                      Leaderboard task
-                    </div>
-                    <h2 className="mt-1 text-lg font-semibold tracking-tight text-zinc-100">
-                      {selectedTask}
-                    </h2>
-                  </div>
-                  <span className="font-mono text-[10px] text-zinc-400">
-                    {taskGroups.reduce(
-                      (count, group) => count + group.results.length,
-                      0,
-                    )}{" "}
-                    results
-                  </span>
-                </div>
-
-                <div className="mb-4 flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-[9px] uppercase tracking-wider text-zinc-400">
-                    Dataset
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDataset("")}
-                    aria-pressed={!selectedDataset}
-                    className={`focus-ring rounded-full border px-2.5 py-1 text-[10px] transition ${
-                      !selectedDataset
-                        ? "border-zinc-600 bg-zinc-800 text-zinc-100"
-                        : "border-zinc-800 text-zinc-400 hover:text-zinc-300"
-                    }`}
-                  >
-                    All Datasets
-                  </button>
-                  {datasets.map((dataset) => (
-                    <button
-                      type="button"
-                      key={dataset}
-                      onClick={() => setSelectedDataset(dataset)}
-                      aria-pressed={selectedDataset === dataset}
-                      className={`focus-ring rounded-full border px-2.5 py-1 text-[10px] transition ${
-                        selectedDataset === dataset
-                          ? "border-cyan-500/30 bg-cyan-500/15 text-indigo-100"
-                          : "border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-300"
-                      }`}
-                    >
-                      {dataset}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="space-y-4">
-                  {visibleGroups.map((group: TaskBenchmarkGroup) => (
-                    <LeaderboardTable
-                      key={`${group.task}-${group.dataset}`}
-                      group={group}
-                    />
-                  ))}
-                  {visibleGroups.length === 0 && (
-                    <div className="surface-card rounded-xl p-8 text-center text-xs text-zinc-400">
-                      No results for this dataset.
-                    </div>
-                  )}
-                </div>
-              </>
+          <section aria-labelledby="selected-task">
+            <div className={styles.titleRow}>
+              <h2 id="selected-task">{selectedTask}</h2>
+              <span role="status">{countLabel(visibleResults, "result")}</span>
+            </div>
+            <div className={styles.datasetFilter}>
+              <select
+                aria-label="Filter by dataset"
+                value={selectedDataset}
+                onChange={(event) => setSelectedDataset(event.target.value)}
+              >
+                <option value="">All datasets ({datasets.length})</option>
+                {datasets.map((dataset) => (
+                  <option key={dataset} value={dataset}>
+                    {dataset}
+                  </option>
+                ))}
+              </select>
+              <p>Ranked by metric · ↑ Higher is better · ↓ Lower is better</p>
+            </div>
+            {visibleGroups.map((group) => (
+              <LeaderboardTable
+                key={JSON.stringify([group.task, group.dataset])}
+                group={group}
+              />
+            ))}
+            {!visibleGroups.length && (
+              <p className={styles.empty}>No results for this dataset.</p>
             )}
           </section>
         </div>
       )}
-    </main>
+    </div>
   );
 }
 
-function LeaderboardTable({
-  group,
-}: Readonly<{ group: TaskBenchmarkGroup }>) {
+function LeaderboardTable({ group }: Readonly<{ group: TaskBenchmarkGroup }>) {
   const results = sortedResults(group.results);
   const metricRanks = new Map<string, number>();
 
   return (
-    <section className="surface-card min-w-0 overflow-hidden rounded-xl">
-      <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <BarChart3 size={13} className="shrink-0 text-cyan-300" />
-          <h3 className="truncate text-xs font-medium text-zinc-200">
-            {group.dataset}
-          </h3>
-        </div>
-        <span className="ml-3 shrink-0 font-mono text-[9px] text-zinc-400">
-          {results.length} results
-        </span>
+    <section className={`studio-panel ${styles.board}`}>
+      <div className={styles.tableTitle}>
+        <Database size={16} />
+        <h3>{group.dataset}</h3>
+        <span>{countLabel(results.length, "result")}</span>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[690px] border-collapse text-left">
+      {results.length ? (
+        <table
+          className={styles.table}
+          aria-label={`${group.task} on ${group.dataset}`}
+        >
           <thead>
-            <tr className="border-b border-zinc-800 bg-zinc-950/60 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
-              <th className="w-14 px-4 py-2.5 font-normal">Rank</th>
-              <th className="min-w-[220px] px-3 py-2.5 font-normal">Paper</th>
-              <th className="px-3 py-2.5 font-normal">Metric</th>
-              <th className="px-3 py-2.5 font-normal">Score</th>
-              <th className="px-3 py-2.5 font-normal">Baseline</th>
-              <th className="px-4 py-2.5 font-normal">Date</th>
+            <tr>
+              <th scope="col">Rank</th>
+              <th scope="col">Paper</th>
+              <th scope="col">Metric</th>
+              <th scope="col">Score</th>
+              <th scope="col">Baseline</th>
             </tr>
           </thead>
           <tbody>
@@ -380,51 +365,62 @@ function LeaderboardTable({
               const metricKey = result.metric.toLocaleLowerCase();
               const rank = (metricRanks.get(metricKey) ?? 0) + 1;
               metricRanks.set(metricKey, rank);
+              const Direction = result.higher_is_better ? ArrowUp : ArrowDown;
               return (
-                <tr
-                  key={`${result.arxiv_id}-${result.metric}-${index}`}
-                  className="border-b border-zinc-800 last:border-0 hover:bg-zinc-900/80"
-                >
-                  <td className="px-4 py-3">
-                    <span
-                      className={`font-mono text-[10px] ${
-                        rank === 1
-                          ? "font-semibold text-amber-200"
-                          : "text-zinc-400"
-                      }`}
-                    >
+                <tr key={`${result.arxiv_id}-${result.metric}-${index}`}>
+                  <td>
+                    <span className={styles.rank} data-lead={rank === 1}>
                       #{rank}
                     </span>
                   </td>
-                  <td className="px-3 py-3">
+                  <td>
                     <Link
                       href={`/papers/${encodeURIComponent(result.arxiv_id)}`}
-                      className="focus-ring line-clamp-2 rounded-sm text-[11px] font-medium leading-4 text-zinc-300 transition hover:text-cyan-300"
+                      className={styles.paper}
                     >
                       {result.title}
                     </Link>
-                    <span className="mt-1 block font-mono text-[9px] text-zinc-400">
-                      arXiv:{result.arxiv_id}
+                    <span className={styles.metadata}>
+                      arXiv:{result.arxiv_id} ·{" "}
+                      {dateLabel(result.published_date)}
                     </span>
                   </td>
-                  <td className="px-3 py-3 text-[10px] text-zinc-400">
-                    {result.metric}
+                  <td>
+                    <span className={styles.mobileLabel} aria-hidden>
+                      Metric
+                    </span>
+                    <span className={styles.direction}>
+                      {result.metric}
+                      <Direction
+                        size={14}
+                        aria-label={
+                          result.higher_is_better
+                            ? "Higher is better"
+                            : "Lower is better"
+                        }
+                      />
+                    </span>
                   </td>
-                  <td className="px-3 py-3 font-mono text-[11px] font-semibold text-zinc-200">
+                  <td className={styles.score}>
+                    <span className={styles.mobileLabel} aria-hidden>
+                      Score
+                    </span>
                     {result.score}
                   </td>
-                  <td className="px-3 py-3 font-mono text-[10px] text-zinc-400">
+                  <td className={styles.baseline}>
+                    <span className={styles.mobileLabel} aria-hidden>
+                      Baseline
+                    </span>
                     {result.baseline_score ?? "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-[10px] text-zinc-400">
-                    {dateLabel(result.published_date)}
                   </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
-      </div>
+      ) : (
+        <p className={styles.empty}>No results for this dataset.</p>
+      )}
     </section>
   );
 }

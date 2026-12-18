@@ -1,23 +1,28 @@
 "use client";
 
+import { SignInButton } from "@clerk/nextjs";
 import {
   ArrowUp,
-  Bot,
+  ArrowUpRight,
+  BookOpen,
   BrainCircuit,
-  Check,
   ChevronDown,
-  CircleHelp,
+  Gauge,
+  GitCompare,
+  ListChecks,
   Loader2,
+  RefreshCw,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
+  X,
   Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { MarkdownContent } from "@/components/markdown-content";
-import { ErrorBanner, ProgressList } from "@/components/request-status";
+import styles from "./copilot.module.css";
 import {
   ApiError,
   askAgentic,
@@ -38,32 +43,58 @@ interface ChatMessage {
   mode?: Mode;
   pending?: boolean;
   error?: string;
+  requiresSignIn?: boolean;
   feedback?: -1 | 1;
-  feedbackMessage?: string;
 }
 
 const suggestions = [
-  "How do researchers evaluate retrieval-augmented generation?",
-  "What are recent approaches to efficient language model inference?",
-  "Compare methods for grounding LLM answers in scientific papers",
+  {
+    label: "Evaluate",
+    icon: ListChecks,
+    question: "How do researchers evaluate retrieval-augmented generation?",
+  },
+  {
+    label: "Explore",
+    icon: Gauge,
+    question: "Which techniques make language model inference faster?",
+  },
+  {
+    label: "Compare",
+    icon: GitCompare,
+    question: "How do methods for grounding LLM answers in scientific papers differ?",
+  },
 ];
 
-function sourceLabel(source: string): string {
-  try {
-    const url = new URL(source);
-    const match = url.pathname.match(/(\d{4}\.\d{4,5}(?:v\d+)?)/);
-    return match?.[1] ?? url.hostname.replace(/^www\./, "");
-  } catch {
-    return source.length > 32 ? `${source.slice(0, 29)}...` : source;
-  }
-}
+const modes = [
+  { id: "stream", label: "Stream", icon: Zap, hint: "Read the answer as it arrives." },
+  { id: "agentic", label: "Agentic", icon: BrainCircuit, hint: "Review the steps used to find evidence." },
+] as const;
 
-function sourcePaperId(source: string): string | null {
+function SourceLink({ source }: { source: string }) {
+  let url: URL;
   try {
-    return new URL(source).pathname.match(/(\d{4}\.\d{4,5}(?:v\d+)?)/)?.[1] ?? null;
+    url = new URL(source);
   } catch {
-    return null;
+    return <span>{source}</span>;
   }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return <span>{source}</span>;
+  }
+  const paperId = url.pathname.match(/(\d{4}\.\d{4,5}(?:v\d+)?)/)?.[1];
+  if (paperId) {
+    return (
+      <Link href={`/papers/${encodeURIComponent(paperId)}`} title={source}>
+        <BookOpen size={14} />
+        <span>arXiv {paperId}</span>
+      </Link>
+    );
+  }
+  return (
+    <a href={url.href} target="_blank" rel="noreferrer" title={source}>
+      <span>{url.hostname.replace(/^www\./, "")}</span>
+      <ArrowUpRight size={14} />
+    </a>
+  );
 }
 
 function explainError(error: unknown): string {
@@ -78,11 +109,15 @@ export default function CopilotPage() {
   const [busy, setBusy] = useState(false);
   const [feedbackBusy, setFeedbackBusy] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const transcript = useRef<HTMLDivElement>(null);
+  const followAnswer = useRef(true);
   const busyRef = useRef(false);
+  const started = messages.length > 0;
 
+  // Readers can scroll up to inspect sources while an answer is still arriving.
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const log = transcript.current;
+    if (log && followAnswer.current) log.scrollTop = log.scrollHeight;
   }, [messages]);
 
   async function runAnswer(
@@ -108,6 +143,7 @@ export default function CopilotPage() {
       reasoningSteps: [],
       traceId: null,
       error: undefined,
+      requiresSignIn: false,
       pending: true,
     }));
     try {
@@ -139,6 +175,7 @@ export default function CopilotPage() {
       updateAssistant((message) => ({
         ...message,
         error: explainError(error),
+        requiresSignIn: error instanceof ApiError && error.status === 401,
         pending: false,
       }));
     } finally {
@@ -153,6 +190,7 @@ export default function CopilotPage() {
     const userId = `user-${Date.now()}`;
     const assistantId = `assistant-${Date.now()}`;
     const requestMode = mode;
+    followAnswer.current = true;
     setInput("");
     setFeedbackNotice(null);
     setMessages((current) => [
@@ -181,10 +219,7 @@ export default function CopilotPage() {
   }
 
   async function rateAnswer(message: ChatMessage, score: -1 | 1) {
-    if (!message.traceId) {
-      setFeedbackNotice("Feedback is available when a Langfuse trace is returned.");
-      return;
-    }
+    if (!message.traceId) return;
     setFeedbackBusy(message.id);
     setFeedbackNotice(null);
     try {
@@ -198,7 +233,6 @@ export default function CopilotPage() {
             ? {
                 ...item,
                 feedback: score,
-                feedbackMessage: response.message,
               }
             : item,
         ),
@@ -211,357 +245,198 @@ export default function CopilotPage() {
     }
   }
 
-  return (
-    <div className="mx-auto flex min-h-[calc(100vh-126px)] max-w-[1050px] flex-col">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="mb-2 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-indigo-300/75">
-            <BrainCircuit size={13} /> Evidence-grounded assistant
-          </div>
-          <h1 className="text-2xl font-semibold tracking-[-0.035em] text-zinc-100 sm:text-[30px]">
-            Research Copilot
-          </h1>
-          <p className="mt-2 text-sm text-zinc-500">
-            Ask across your indexed library. Every answer comes with source links.
-          </p>
+  const composer = (
+    <form
+      className={styles.composer}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void sendQuestion();
+      }}
+    >
+      <label htmlFor="copilot-input" className="sr-only">Ask a research question</label>
+      <textarea
+        id="copilot-input"
+        value={input}
+        onChange={(event) => setInput(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            void sendQuestion();
+          }
+        }}
+        rows={started ? 1 : 2}
+        disabled={busy}
+        placeholder={started ? "Ask another question..." : "Ask about a topic, method, or result..."}
+      />
+      <div className={styles.toolbar}>
+        <div className={styles.modes} role="group" aria-label="Answer mode">
+          {modes.map(({ id, label, icon: Icon, hint }) => (
+            <button
+              type="button"
+              key={id}
+              title={hint}
+              aria-pressed={mode === id}
+              disabled={busy}
+              onClick={() => setMode(id)}
+            >
+              <Icon size={15} /> {label}
+            </button>
+          ))}
         </div>
-        <div className="flex items-center rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-1">
-          <button
-            type="button"
-            onClick={() => setMode("stream")}
-            disabled={busy}
-            className={`focus-ring inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-[11px] transition ${
-              mode === "stream"
-                ? "bg-zinc-800 text-zinc-100"
-                : "text-zinc-500 hover:text-zinc-300"
-            }`}
-          >
-            <Zap size={12} /> Stream
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("agentic")}
-            disabled={busy}
-            className={`focus-ring inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-[11px] transition ${
-              mode === "agentic"
-                ? "bg-zinc-800 text-zinc-100"
-                : "text-zinc-500 hover:text-zinc-300"
-            }`}
-          >
-            <BrainCircuit size={12} /> Agentic
-          </button>
-        </div>
-      </header>
+        <span className={styles.hint}>{modes.find(item => item.id === mode)?.hint}</span>
+        <button type="submit" aria-label="Send question" disabled={!input.trim() || busy} className={styles.submit}>
+          {busy ? <Loader2 size={18} className="animate-spin" /> : <ArrowUp size={20} />}
+        </button>
+      </div>
+    </form>
+  );
 
-      <div className="surface-card flex min-h-[560px] flex-1 flex-col overflow-hidden rounded-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800/70 px-5 py-3">
-          <div className="flex items-center gap-2 text-xs text-zinc-400">
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-400/10 text-indigo-200">
-              <Sparkles size={13} />
-            </span>
-            Curator
-            <span className="rounded border border-zinc-800 px-1.5 py-0.5 font-mono text-[9px] text-zinc-600">
-              {mode === "stream" ? "LIVE STREAM" : "LANGGRAPH AGENT"}
-            </span>
-          </div>
-          <span className="hidden items-center gap-1.5 text-[10px] text-zinc-600 sm:flex">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/80" />
-            Answers grounded in retrieved papers
-          </span>
-        </div>
-
-        <div className="scrollbar-thin flex-1 space-y-6 overflow-y-auto px-4 py-6 sm:px-7">
-          {messages.length === 0 ? (
-            <div className="flex min-h-[390px] flex-col items-center justify-center text-center">
-              <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-indigo-400/15 bg-indigo-400/[0.06] text-indigo-200">
-                <Bot size={23} />
-              </div>
-              <h2 className="text-lg font-medium tracking-tight text-zinc-200">
-                What are you researching?
-              </h2>
-              <p className="mt-2 max-w-[430px] text-xs leading-relaxed text-zinc-600">
-                Ask a question about the indexed research library. Choose Stream
-                for a token-by-token answer or Agentic for visible retrieval
-                reasoning.
-              </p>
-              <div className="mt-6 grid w-full max-w-[650px] gap-2 sm:grid-cols-3">
-                {suggestions.map((suggestion) => (
-                  <button
-                    type="button"
-                    key={suggestion}
-                    onClick={() => void sendQuestion(suggestion)}
-                    disabled={busy}
-                    className="rounded-xl border border-zinc-800/80 bg-zinc-900/35 p-3 text-left text-[11px] leading-relaxed text-zinc-500 transition hover:border-zinc-700 hover:bg-zinc-900/70 hover:text-zinc-300"
-                  >
-                    {suggestion}
-                  </button>
-                ))}
-              </div>
+  if (!started) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.welcome}>
+          <header className={styles.intro}>
+            <div className={`studio-kicker ${styles.kicker}`}>
+              <Sparkles size={17} /> Research Copilot
             </div>
-          ) : (
-            messages.map((message) => (
-              <article
-                key={message.id}
-                className={`flex gap-3 ${message.role === "user" ? "justify-end" : ""}`}
-              >
-                {message.role === "assistant" && (
-                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-indigo-400/15 bg-indigo-400/[0.07] text-indigo-200">
-                    <Sparkles size={14} />
-                  </div>
-                )}
-                <div
-                  className={`min-w-0 ${
-                    message.role === "user"
-                      ? "max-w-[82%] rounded-2xl rounded-tr-md border border-zinc-700/70 bg-zinc-800/70 px-4 py-3"
-                      : "flex-1 pt-1"
-                  }`}
-                >
-                  {message.role === "user" ? (
-                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-zinc-200">
-                      {message.content}
-                    </p>
+            <h1>What are you <em>researching?</em></h1>
+            <p className="studio-description">
+              Ask a question across the catalog and explore the papers behind the answer.
+            </p>
+          </header>
+          {composer}
+          <section className={styles.suggestions} aria-label="Suggested questions">
+            {suggestions.map(({ label, question, icon: Icon }) => (
+              <button key={label} type="button" onClick={() => void sendQuestion(question)}>
+                <span className={styles.suggestionTitle}>
+                  <Icon size={16} /> {label} <ArrowUpRight size={15} />
+                </span>
+                {question}
+              </button>
+            ))}
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`${styles.page} ${styles.active}`}>
+      <div
+        className={`${styles.transcript} scrollbar-thin`}
+        ref={transcript}
+        role="region"
+        aria-label="Research conversation"
+        tabIndex={0}
+        onScroll={event => {
+          const log = event.currentTarget;
+          followAnswer.current = log.scrollHeight - log.clientHeight - log.scrollTop < 64;
+        }}
+      >
+        <div className={styles.thread}>
+          <h1 className={`studio-kicker ${styles.heading}`}><Sparkles size={16} /> Research Copilot</h1>
+          {messages.map(message => {
+            if (message.role === "user") {
+              return <h2 className={styles.question} key={message.id}>{message.content}</h2>;
+            }
+            const { question, mode: answerMode } = message;
+            return (
+              <article className={styles.answer} key={message.id} aria-label="Copilot answer">
+                <div className={styles.byline}>
+                  <Sparkles size={16} />
+                  {message.pending ? (
+                    <span role="status">
+                      {answerMode === "agentic" ? "Reviewing the evidence" :
+                        message.content ? "Writing the answer" :
+                        message.sources.length ? "Reading source papers" : "Searching the catalog"}
+                      <Loader2 size={14} className="animate-spin" />
+                    </span>
                   ) : (
-                    <>
-                      {message.content && (
-                        <div className="max-w-prose">
-                          <div className="mb-1 flex justify-end">
-                            <CopyButton
-                              text={message.content}
-                              label="Copy answer"
-                              className="p-1.5 text-[10px]"
-                            />
-                          </div>
-                          <MarkdownContent className="text-[13px]">
-                            {message.content}
-                          </MarkdownContent>
-                        </div>
-                      )}
-
-                      {message.pending && (
-                        <div className="mt-3 rounded-lg border border-zinc-800/70 bg-zinc-950/40 p-3">
-                          <ProgressList
-                            steps={
-                              message.mode === "agentic"
-                                ? [
-                                    {
-                                      label: "Running agentic retrieval over the paper corpus",
-                                      state: "active",
-                                    },
-                                    {
-                                      label: "Preparing an evidence-grounded answer",
-                                      state: "pending",
-                                    },
-                                  ]
-                                : [
-                                    {
-                                      label: "Searching the indexed research library",
-                                      state: message.sources.length
-                                        ? "complete"
-                                        : "active",
-                                    },
-                                    {
-                                      label: "Streaming answer from retrieved evidence",
-                                      state: message.content
-                                        ? "active"
-                                        : "pending",
-                                    },
-                                  ]
-                            }
-                          />
-                        </div>
-                      )}
-                      {message.error && (
-                        <div className="mt-3">
-                          <ErrorBanner
-                            title="Answer generation failed"
-                            message={message.error}
-                            onRetry={
-                              message.question && message.mode
-                                ? () => {
-                                    if (message.question && message.mode) {
-                                      void runAnswer(
-                                        message.question,
-                                        message.id,
-                                        message.mode,
-                                      );
-                                    }
-                                  }
-                                : undefined
-                            }
-                            retryLabel="Retry answer"
-                          />
-                        </div>
-                      )}
-                      {!message.pending &&
-                        !message.error &&
-                        !message.content && (
-                          <div className="py-1 text-xs text-zinc-500">
-                            No answer returned.
-                          </div>
-                        )}
-                      {message.pending && message.content && (
-                        <span className="ml-1 inline-block h-4 w-1 animate-pulse bg-indigo-300/80 align-middle" />
-                      )}
-
-                      {message.reasoningSteps.length > 0 && (
-                        <details className="mt-4 rounded-lg border border-zinc-800/70 bg-zinc-950/40">
-                          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-[11px] text-zinc-500">
-                            <ChevronDown size={13} />
-                            Agent reasoning · {message.reasoningSteps.length} steps
-                          </summary>
-                          <ol className="space-y-2 border-t border-zinc-800/70 px-4 py-3">
-                            {message.reasoningSteps.map((step, index) => (
-                              <li
-                                key={`${index}-${step}`}
-                                className="flex gap-2 text-[11px] leading-relaxed text-zinc-500"
-                              >
-                                <span className="font-mono text-indigo-300/60">
-                                  {String(index + 1).padStart(2, "0")}
-                                </span>
-                                {step}
-                              </li>
-                            ))}
-                          </ol>
-                        </details>
-                      )}
-
-                      {message.sources.length > 0 && (
-                        <div className="mt-4 flex flex-wrap items-center gap-1.5">
-                          <span className="mr-1 text-[10px] text-zinc-600">Sources</span>
-                          {message.sources.map((source) => {
-                            const id = sourcePaperId(source);
-                            return id ? (
-                              <Link
-                                key={source}
-                                href={`/papers/${encodeURIComponent(id)}`}
-                                title={source}
-                                className="focus-ring rounded-md border border-zinc-800 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-indigo-200/80 transition hover:border-indigo-400/25 hover:text-indigo-100"
-                              >
-                                {sourceLabel(source)}
-                              </Link>
-                            ) : (
-                              <a
-                                key={source}
-                                href={source}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="rounded-md border border-zinc-800 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-indigo-200/80 hover:border-indigo-400/25"
-                              >
-                                {sourceLabel(source)}
-                              </a>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {!message.pending && message.traceId && (
-                        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-800/60 pt-3">
-                          <span className="text-[10px] text-zinc-600">
-                            Helpful?
-                          </span>
-                          {([-1, 1] as const).map((score) => (
-                            <button
-                              key={score}
-                              type="button"
-                              aria-label={score === 1 ? "Helpful answer" : "Not helpful"}
-                              disabled={feedbackBusy === message.id}
-                              onClick={() => void rateAnswer(message, score)}
-                              className={`focus-ring rounded-md p-1.5 transition ${
-                                message.feedback === score
-                                  ? "bg-emerald-400/10 text-emerald-200"
-                                  : "text-zinc-600 hover:bg-zinc-800 hover:text-zinc-300"
-                              }`}
-                            >
-                              {feedbackBusy === message.id ? (
-                                <Loader2 size={13} className="animate-spin" />
-                              ) : score === 1 ? (
-                                <ThumbsUp size={13} />
-                              ) : (
-                                <ThumbsDown size={13} />
-                              )}
-                            </button>
-                          ))}
-                          <span className="font-mono text-[9px] text-zinc-700">
-                            {message.traceId.slice(0, 10)}
-                          </span>
-                          {message.feedbackMessage && (
-                            <span className="flex items-center gap-1 text-[10px] text-emerald-300/70">
-                              <Check size={11} /> {message.feedbackMessage}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </>
+                    <>Answer <small>{answerMode === "agentic" ? "Agentic" : "Stream"}</small></>
                   )}
                 </div>
-                {message.role === "user" && (
-                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 text-[10px] font-medium text-zinc-400">
-                    YOU
+
+                {message.sources.length > 0 && (
+                  <div className={styles.sources}>
+                    <h3>Sources</h3>
+                    {message.sources.map((source, index) => (
+                      <SourceLink key={`${index}-${source}`} source={source} />
+                    ))}
+                  </div>
+                )}
+                {message.content && (
+                  <MarkdownContent className={styles.prose}>{message.content}</MarkdownContent>
+                )}
+                {message.reasoningSteps.length > 0 && (
+                  <details className={styles.steps}>
+                    <summary>
+                      <ChevronDown size={16} />
+                      Research process ({message.reasoningSteps.length} {message.reasoningSteps.length === 1 ? "step" : "steps"})
+                    </summary>
+                    <ol>
+                      {message.reasoningSteps.map((step, index) => (
+                        <li key={`${index}-${step}`}>{step}</li>
+                      ))}
+                    </ol>
+                  </details>
+                )}
+                {!message.pending && (message.error || !message.content) && (
+                  <div className={`studio-panel ${styles.problem}`} role="alert">
+                    <p>{message.error || "Copilot returned no answer. Try asking a more specific question."}</p>
+                    {message.requiresSignIn && (
+                      <SignInButton mode="modal" fallbackRedirectUrl="/copilot">
+                        <button type="button">Sign in</button>
+                      </SignInButton>
+                    )}
+                    {question && answerMode && (
+                      <button type="button" disabled={busy}
+                        onClick={() => void runAnswer(question, message.id, answerMode)}>
+                        <RefreshCw size={14} /> Retry answer
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!message.pending && (message.content || message.traceId) && (
+                  <div className={styles.actions}>
+                    {message.content && <CopyButton text={message.content} label="Copy answer" showLabel />}
+                    {message.traceId && (
+                      <>
+                        <span>Helpful?</span>
+                        {([1, -1] as const).map(score => (
+                          <button
+                            key={score}
+                            type="button"
+                            aria-label={score === 1 ? "Helpful answer" : "Not helpful"}
+                            aria-pressed={message.feedback === score}
+                            disabled={feedbackBusy !== null}
+                            onClick={() => void rateAnswer(message, score)}
+                          >
+                            {feedbackBusy === message.id ? (
+                              <Loader2 size={15} className="animate-spin" />
+                            ) : score === 1 ? <ThumbsUp size={15} /> : <ThumbsDown size={15} />}
+                          </button>
+                        ))}
+                      </>
+                    )}
                   </div>
                 )}
               </article>
-            ))
-          )}
-          <div ref={endRef} />
-        </div>
-
-        <div className="border-t border-zinc-800/70 bg-zinc-950/40 p-4 sm:px-6 sm:py-5">
-          {feedbackNotice && (
-            <div className="mb-2 flex items-center gap-1.5 text-[10px] text-zinc-500">
-              <CircleHelp size={12} /> {feedbackNotice}
-              <button
-                type="button"
-                aria-label="Dismiss feedback message"
-                onClick={() => setFeedbackNotice(null)}
-                className="ml-auto text-zinc-600 hover:text-zinc-300"
-              >
-                ×
-              </button>
-            </div>
-          )}
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void sendQuestion();
-            }}
-            className="flex items-end gap-3 rounded-xl border border-zinc-800 bg-[#111113] p-2.5 transition focus-within:border-zinc-700"
-          >
-            <label htmlFor="copilot-input" className="sr-only">
-              Ask a research question
-            </label>
-            <textarea
-              id="copilot-input"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  void sendQuestion();
-                }
-              }}
-              disabled={busy}
-              rows={1}
-              placeholder="Ask a question about research..."
-              className="max-h-32 min-h-9 flex-1 resize-y bg-transparent px-2 py-2 text-xs leading-relaxed text-zinc-200 outline-none placeholder:text-zinc-600 disabled:opacity-50"
-            />
-            <button
-              type="submit"
-              disabled={!input.trim() || busy}
-              aria-label="Send question"
-              className="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-400 text-indigo-950 transition hover:bg-indigo-300 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-600"
-            >
-              {busy ? (
-                <Loader2 size={15} className="animate-spin" />
-              ) : (
-                <ArrowUp size={16} />
-              )}
-            </button>
-          </form>
-          <p className="mt-2 text-center text-[9px] text-zinc-700">
-            Curator answers from retrieved paper evidence; verify important claims against the source.
-          </p>
+            );
+          })}
         </div>
       </div>
+      <footer className={styles.dock}>
+        {feedbackNotice && (
+          <div className={styles.notice} role="status">
+            {feedbackNotice}
+            <button type="button" aria-label="Dismiss feedback message" onClick={() => setFeedbackNotice(null)}>
+              <X size={15} />
+            </button>
+          </div>
+        )}
+        {composer}
+        <p>Check important claims against the original papers.</p>
+      </footer>
     </div>
   );
 }

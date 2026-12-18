@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark } from "lucide-react";
+import { Bookmark, Loader2, AlertCircle } from "lucide-react";
 import { useClerk } from "@clerk/nextjs";
 import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
@@ -39,9 +39,10 @@ export function SavedPaperButton({
       aria-pressed={saved}
       title={error ?? (saved ? "Saved to your library" : "Save paper")}
       disabled={loading}
+      aria-busy={loading}
       onClick={() => void toggleSaved()}
       className={`focus-ring inline-flex items-center justify-center rounded-lg border transition disabled:opacity-50 ${
-        compact ? "h-8 w-8" : "h-8 w-8"
+        compact ? "h-8 w-8" : "h-9 w-9"
       } ${
         saved
           ? "border-indigo-300/20 bg-indigo-300/[0.08] text-indigo-200"
@@ -50,7 +51,7 @@ export function SavedPaperButton({
             : "border-zinc-800/80 bg-zinc-950/75 text-zinc-500 hover:border-zinc-700 hover:text-zinc-200"
       }`}
     >
-      <Bookmark size={14} fill={saved ? "currentColor" : "none"} />
+      {loading ? <Loader2 size={16} className="animate-spin" /> : error ? <AlertCircle size={16} className="text-rose-300" /> : <Bookmark size={16} fill={saved ? "currentColor" : "none"} />}
     </button>
   );
 }

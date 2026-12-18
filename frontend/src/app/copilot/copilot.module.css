@@ -1,0 +1,196 @@
+.page {
+  --tint: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --gutter: clamp(18px, 4vw, 52px);
+  --column: 810px;
+  --viewport: calc(100dvh - 61px);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  min-height: var(--viewport);
+}
+
+.welcome {
+  width: min(100% - var(--gutter) * 2, var(--column));
+  margin-inline: auto;
+  padding: clamp(48px, 13vh, 156px) 0 64px;
+}
+
+.intro { text-align: center; margin-bottom: 32px; }
+.intro h1 {
+  font: 500 clamp(38px, 5vw, 56px)/1.07 var(--font-serif);
+  letter-spacing: -.038em;
+  margin: 21px 0 12px;
+  text-wrap: balance;
+}
+.intro h1 em { color: var(--accent); font-weight: 450; }
+.intro p { text-wrap: balance; }
+.kicker, .heading, .toolbar, .modes, .modes button, .byline, .suggestionTitle,
+.sources, .sources > :is(a, span), .steps summary, .actions, .actions button, .notice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.kicker { justify-content: center; }
+.composer {
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--strong);
+  border-radius: 16px;
+  box-shadow: 0 2px 4px rgb(45 30 13 / 3%), 0 9px 24px rgb(45 30 13 / 4%);
+  transition: border-color .18s, box-shadow .18s;
+}
+.composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.composer textarea {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  background: transparent;
+  font-size: 17px;
+  line-height: 1.55;
+  min-height: 66px;
+  max-height: min(24dvh, 220px);
+  resize: none;
+  padding: 0 3px;
+  outline: none;
+}
+.composer textarea::placeholder { color: var(--faint); }
+.toolbar { margin-top: 10px; gap: 14px; }
+.modes { background: var(--surface-raised); padding: 3px; border-radius: 9px; gap: 2px; }
+.modes button {
+  padding: 7px 11px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--muted);
+  transition: color .15s;
+}
+.modes button[aria-pressed=true] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgb(35 20 10 / 12%);
+}
+.modes button:enabled:hover { color: var(--ink); }
+.modes button:disabled { cursor: wait; }
+.hint { color: var(--muted); font-size: 12px; }
+.submit {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--canvas);
+  background: var(--accent);
+  transition: background .15s;
+}
+.submit:disabled { color: var(--muted); background: var(--surface-raised); cursor: default; }
+.submit:enabled:hover { background: var(--ink); }
+
+.suggestions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 32px;
+}
+.suggestions button {
+  display: block;
+  padding: 16px 2px 0;
+  text-align: left;
+  border-top: 1px solid var(--strong);
+  align-self: start;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+  transition: border-color .18s, color .18s;
+}
+.suggestionTitle { margin-bottom: 8px; font-weight: 550; color: var(--ink); }
+.suggestionTitle svg { color: var(--accent); flex-shrink: 0; }
+.suggestionTitle svg:last-child { margin-left: auto; color: var(--faint); transition: transform .18s; }
+.suggestions button:hover { border-color: var(--accent); color: var(--ink); }
+.suggestions button:hover .suggestionTitle { color: var(--accent); }
+.suggestions button:hover svg:last-child { transform: translate(2px,-2px); color: var(--accent); }
+
+/* The transcript scrolls independently so a reply never pushes the form off screen. */
+.active { height: var(--viewport); min-height: 400px; }
+.transcript { min-height: 0; flex: 1; overflow-y: auto; padding-inline: var(--gutter); }
+.thread, .dock { width: 100%; max-width: var(--column); margin-inline: auto; }
+.thread { padding: 34px 0 10px; }
+.heading { margin-bottom: 22px; }
+.question {
+  font: 500 clamp(26px, 3vw, 34px)/1.22 var(--font-serif);
+  letter-spacing: -.023em;
+  white-space: pre-wrap;
+  margin-bottom: 18px;
+}
+.answer + .question { border-top: 1px solid var(--line); margin-top: 33px; padding-top: 32px; }
+.answer { margin-bottom: 14px; }
+.byline { color: var(--accent); font-size: 14px; font-weight: 550; }
+.byline small { color: var(--faint); font: 11px/1.5 var(--font-mono); }
+.byline [role=status] { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.sources { flex-wrap: wrap; margin: 15px 0 19px; }
+.sources h3 { margin-right: 3px; font-size: 13px; color: var(--muted); }
+.sources > :is(a, span) {
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: 12px/1.5 var(--font-mono);
+  transition: border-color .15s, background .15s;
+}
+.sources > a { color: var(--accent); }
+.sources a:hover { background: var(--tint); border-color: var(--accent); }
+.sources svg { flex-shrink: 0; }
+.answer .prose { margin-block: 14px; color: var(--ink); font-size: 16px; max-width: none; }
+.prose :is(p, ul, ol, li) { color: inherit; line-height: 1.75; }
+.prose :is(h1,h2,h3) { font: 550 22px/1.25 var(--font-serif); }
+.prose :is(pre,code,table) { font-size: 13px; }
+.steps { margin: 16px 0; color: var(--muted); font-size: 14px; }
+.steps summary { color: var(--accent); cursor: pointer; list-style: none; font-weight: 500; }
+.steps summary::-webkit-details-marker { display: none; }
+.steps[open] summary svg { transform: rotate(180deg); }
+.steps ol { list-style: decimal; margin: 14px 0; padding-left: 26px; line-height: 1.7; }
+.steps li + li { margin-top: 7px; }
+.steps li::marker { color: var(--accent); font: 12px var(--font-mono); }
+.actions, .notice { margin-top: 12px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.actions button, .notice button { color: inherit; padding: 8px; border-radius: 7px; }
+.actions button span { font-size: inherit; }
+.actions button:hover, .actions button[aria-pressed=true], .notice button:hover { color: var(--accent); background: var(--tint); }
+.actions > span { margin-left: 10px; }
+.notice button { margin-left: auto; }
+.problem { font-size: 14px; line-height: 1.6; padding: 16px; margin-top: 12px; color: var(--muted); }
+.problem button { display: inline-flex; gap: 6px; align-items: center; margin: 10px 14px 0 0; color: var(--accent); font-weight: 550; }
+.dock { width: min(100% - var(--gutter) * 2, var(--column)); padding: 10px 0 16px; }
+.dock .composer { padding: 14px; }
+.dock textarea { min-height: 30px; }
+.dock > p { text-align: center; font-size: 12px; color: var(--muted); margin-top: 10px; }
+
+@media (max-width: 700px) {
+  .welcome { padding-top: clamp(38px, 8dvh, 68px); }
+  .intro { margin-bottom: 22px; }
+  .hint { display: none; }
+  .suggestions { grid-template-columns: 1fr; gap: 16px; margin-top: 24px; }
+  .suggestions button { padding: 13px 0 0; }
+  .suggestionTitle { margin-bottom: 4px; }
+  .composer, .dock .composer { padding: 12px; }
+  .composer textarea { font-size: 16px; }
+  .modes button { padding-inline: 9px; gap: 5px; }
+  .toolbar { gap: 6px; }
+  .thread { padding-top: 22px; }
+  .byline { flex-wrap: wrap; }
+  .dock { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+}
+@media (max-width: 360px) {
+  .modes button { padding-inline: 7px; }
+  .modes svg { display: none; }
+}
+@media (max-height: 560px) {
+  .dock > p { display: none; }
+}

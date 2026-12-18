@@ -3,14 +3,14 @@
 import { SignInButton, SignUpButton } from "@clerk/nextjs";
 
 export function AuthButtons({ compact = false }: Readonly<{ compact?: boolean }>) {
-  const buttonSize = compact ? "px-4 py-3 text-xs" : "px-5 py-3.5 text-sm";
+  const buttonSize = compact ? "min-h-10" : "min-h-11";
 
   return (
     <div className="space-y-2.5">
       <SignInButton mode="modal" fallbackRedirectUrl="/discover">
         <button
           type="button"
-          className={`focus-ring flex w-full items-center justify-center rounded-xl border border-zinc-700/80 bg-zinc-100 font-medium text-zinc-950 transition hover:bg-white ${buttonSize}`}
+          className={`studio-button w-full ${buttonSize}`}
         >
           Sign in
         </button>
@@ -18,7 +18,7 @@ export function AuthButtons({ compact = false }: Readonly<{ compact?: boolean }>
       <SignUpButton mode="modal" fallbackRedirectUrl="/discover">
         <button
           type="button"
-          className={`focus-ring flex w-full items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/70 font-medium text-zinc-200 transition hover:border-zinc-700 hover:bg-zinc-900 ${buttonSize}`}
+          className={`studio-button secondary w-full ${buttonSize}`}
         >
           Create account
         </button>

@@ -2,35 +2,50 @@
 
 import {
   ArrowRight,
+  ArrowUpRight,
+  BookOpen,
   BookmarkPlus,
-  FolderOpen,
+  Check,
+  ChevronDown,
+  CalendarDays,
+  Cpu,
   FlaskConical,
+  FolderOpen,
   Loader2,
-  Sparkles,
+  ScanLine,
+  TextSearch,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useClerk } from "@clerk/nextjs";
+import styles from "./match.module.css";
 import { useAuth } from "@/components/auth-provider";
 import { PaperCard } from "@/components/paper-card";
-import { ErrorBanner, ProgressList } from "@/components/request-status";
+
 import {
   ApiError,
   matchProject,
+  type ProjectMatchPaper,
   type ProjectMatchRequest,
   type ProjectMatchResponse,
 } from "@/lib/api";
 
 const samples = [
   {
+    icon: BookOpen,
     label: "AI research assistant",
     title: "Evidence-grounded research assistant",
     description:
       "A research assistant that retrieves scientific literature, answers questions with citations, and identifies gaps in evidence using large language models.",
-    technologies: ["large language models", "retrieval augmented generation", "vector search"],
+    technologies: [
+      "large language models",
+      "retrieval augmented generation",
+      "vector search",
+    ],
     interests: ["scientific question answering", "citation grounding"],
     categories: ["cs.AI", "cs.CL", "cs.IR"],
   },
   {
+    icon: Cpu,
     label: "Efficient inference",
     title: "Efficient LLM inference",
     description:
@@ -40,6 +55,7 @@ const samples = [
     categories: ["cs.LG", "cs.DC"],
   },
   {
+    icon: ScanLine,
     label: "Medical imaging",
     title: "Robust medical image analysis",
     description:
@@ -50,7 +66,15 @@ const samples = [
   },
 ];
 
-const categoryOptions = ["cs.AI", "cs.LG", "cs.CL", "cs.CV", "cs.IR", "cs.DC", "stat.ML"];
+const categoryOptions = [
+  "cs.AI",
+  "cs.LG",
+  "cs.CL",
+  "cs.CV",
+  "cs.IR",
+  "cs.DC",
+  "stat.ML",
+];
 
 function splitList(value: string): string[] {
   return value
@@ -60,7 +84,9 @@ function splitList(value: string): string[] {
 }
 
 export default function ProjectMatcherPage() {
-  const router = useRouter();
+  const { openSignIn } = useClerk();
+  const resultsRef = useRef<HTMLElement>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const { user, savedProjects, createProject } = useAuth();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -75,7 +101,9 @@ export default function ProjectMatcherPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedSavedProject, setSelectedSavedProject] = useState("");
   const [savingProject, setSavingProject] = useState(false);
-  const [savedProjectMessage, setSavedProjectMessage] = useState<string | null>(null);
+  const [savedProjectMessage, setSavedProjectMessage] = useState<string | null>(
+    null,
+  );
 
   function applySample(sample: (typeof samples)[number]) {
     setTitle(sample.title);
@@ -83,6 +111,10 @@ export default function ProjectMatcherPage() {
     setTechnologies(sample.technologies.join(", "));
     setInterests(sample.interests.join(", "));
     setCategories(sample.categories);
+    setSelectedSavedProject("");
+    setSavedProjectMessage(null);
+    setResponse(null);
+    descriptionRef.current?.focus();
     setError(null);
   }
 
@@ -111,23 +143,31 @@ export default function ProjectMatcherPage() {
     setSelectedSavedProject(projectId);
     const project = savedProjects.find((item) => item.id === projectId);
     if (!project) return;
+    setError(null);
+    setResponse(null);
     const constraints = project.constraints;
     const listValue = (value: unknown) =>
-      Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+      Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === "string")
+        : [];
     setTitle(project.name);
     setDescription(project.description);
     setTechnologies(project.tech_stack.join(", "));
     setInterests(listValue(constraints.research_interests).join(", "));
     setCategories(listValue(constraints.categories));
-    setDateFrom(typeof constraints.date_from === "string" ? constraints.date_from : "");
-    setDateTo(typeof constraints.date_to === "string" ? constraints.date_to : "");
+    setDateFrom(
+      typeof constraints.date_from === "string" ? constraints.date_from : "",
+    );
+    setDateTo(
+      typeof constraints.date_to === "string" ? constraints.date_to : "",
+    );
     setTopK(typeof constraints.top_k === "number" ? constraints.top_k : 10);
     setSavedProjectMessage(`Loaded “${project.name}”.`);
   }
 
   async function saveCurrentProject() {
     if (!user) {
-      router.push("/login");
+      openSignIn();
       return;
     }
     if (!description.trim()) {
@@ -153,7 +193,9 @@ export default function ProjectMatcherPage() {
       setSavedProjectMessage("Project saved to your workspace.");
     } catch (saveError) {
       setSavedProjectMessage(
-        saveError instanceof Error ? saveError.message : "Could not save this project.",
+        saveError instanceof Error
+          ? saveError.message
+          : "Could not save this project.",
       );
     } finally {
       setSavingProject(false);
@@ -167,6 +209,9 @@ export default function ProjectMatcherPage() {
     try {
       const result = await matchProject(payload);
       setResponse(result);
+      requestAnimationFrame(() =>
+        resultsRef.current?.scrollIntoView({ block: "start" }),
+      );
     } catch (requestError) {
       setError(
         requestError instanceof ApiError
@@ -181,318 +226,374 @@ export default function ProjectMatcherPage() {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!user) {
+      openSignIn();
+      return;
+    }
     await runMatch(buildRequest());
   }
 
   return (
-    <div className="mx-auto max-w-[1320px]">
-      <header className="mb-7">
-        <div className="mb-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-indigo-300/75">
-          <FlaskConical size={13} /> Metadata-first discovery
-        </div>
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-[-0.035em] text-zinc-100 sm:text-[30px]">
-              Project matcher
-            </h1>
-            <p className="mt-2 max-w-[640px] text-sm leading-6 text-zinc-500">
-              Translate your project into a research profile and find closely
-              related papers across title, abstract, and category metadata.
-            </p>
-          </div>
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 font-mono text-[10px] text-zinc-600">
-            BM25 metadata ranking
-          </div>
-        </div>
+    <div className="studio-page">
+      <header>
+        <p className="studio-kicker">
+          <FlaskConical size={14} className="inline mr-2" />
+          Research tools
+        </p>
+        <h1 className="studio-title">Project matcher</h1>
+        <p className="studio-description">
+          Describe what you’re building to find papers with related methods,
+          tools and research goals.
+        </p>
       </header>
 
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(330px,0.82fr)_minmax(0,1.35fr)]">
-        <form onSubmit={(event) => void submit(event)} className="surface-card rounded-xl p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-sm font-medium text-zinc-200">Your project</h2>
-            <Sparkles size={15} className="text-indigo-300/70" />
+      <div className={styles.workspace}>
+        <form onSubmit={submit} className={`studio-panel ${styles.form}`}>
+          <div className={styles.formTitle}>
+            <h2>Your project</h2>
+            <button
+              type="button"
+              onClick={() => void saveCurrentProject()}
+              disabled={savingProject}
+              title={
+                user ? "Save this project" : "Sign in to save this project"
+              }
+            >
+              <BookmarkPlus size={16} /> {savingProject ? "Saving…" : "Save"}
+            </button>
           </div>
-          <div className="mb-5 rounded-lg border border-zinc-800/80 bg-zinc-950/45 p-3">
-            <label htmlFor="saved-project" className="mb-2 flex items-center gap-1.5 text-[10px] text-zinc-500">
-              <FolderOpen size={12} /> Saved project
-            </label>
-            <div className="flex gap-2">
+
+          {user && savedProjects.length > 0 && (
+            <div className={styles.saved}>
+              <FolderOpen size={16} aria-hidden />
               <select
                 id="saved-project"
+                aria-label="Load a saved project"
                 value={selectedSavedProject}
                 onChange={(event) => loadSavedProject(event.target.value)}
-                disabled={!user || savedProjects.length === 0}
-                className="focus-ring min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-2 text-[11px] text-zinc-300 outline-none disabled:text-zinc-600"
               >
-                <option value="">
-                  {!user ? "Sign in to load saved projects" : "Choose a saved project"}
-                </option>
+                <option value="">Load a saved project</option>
                 {savedProjects.map((project) => (
-                  <option key={project.id} value={project.id}>{project.name}</option>
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={() => void saveCurrentProject()}
-                disabled={savingProject}
-                title="Save current project profile"
-                className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-indigo-300/15 bg-indigo-300/[0.05] px-2.5 text-[10px] text-indigo-100/80 transition hover:border-indigo-300/30 disabled:opacity-50"
-              >
-                <BookmarkPlus size={13} /> {savingProject ? "Saving" : "Save"}
-              </button>
             </div>
-            {savedProjectMessage && (
-              <p role="status" className="mt-2 text-[10px] text-zinc-500">{savedProjectMessage}</p>
-            )}
-          </div>
-          <label className="mb-1.5 block text-[11px] text-zinc-500" htmlFor="project-title">
-            Project title <span className="text-zinc-700">optional</span>
-          </label>
-          <input
-            id="project-title"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            maxLength={200}
-            placeholder="e.g. Evidence-grounded research assistant"
-            className="focus-ring mb-4 w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2.5 text-xs text-zinc-200 outline-none placeholder:text-zinc-700"
-          />
-          <label className="mb-1.5 block text-[11px] text-zinc-500" htmlFor="project-description">
-            Project description <span className="text-rose-300/70">*</span>
-          </label>
-          <textarea
-            id="project-description"
-            required
-            minLength={1}
-            maxLength={2000}
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="Describe the problem, approach, and intended outcome..."
-            rows={5}
-            className="focus-ring w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2.5 text-xs leading-relaxed text-zinc-200 outline-none placeholder:text-zinc-700"
-          />
-          <div className="mt-1 text-right font-mono text-[9px] text-zinc-700">
-            {description.length}/2000
-          </div>
+          )}
+          {savedProjectMessage && (
+            <p role="status" className={styles.message}>
+              {savedProjectMessage}
+            </p>
+          )}
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-[11px] text-zinc-500" htmlFor="technologies">
-                Technologies
-              </label>
+          <label>
+            Project title <span>Optional</span>
+            <input
+              id="project-title"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              maxLength={200}
+              placeholder="A research assistant for scientific papers"
+            />
+          </label>
+          <label>
+            Project description
+            <span className={styles.characters}>
+              {description.length.toLocaleString("en")}/2,000
+            </span>
+            <textarea
+              id="project-description"
+              ref={descriptionRef}
+              required
+              minLength={1}
+              maxLength={2000}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="What problem are you solving? Include your approach and the outcome you want."
+              rows={5}
+            />
+          </label>
+          <fieldset>
+            <legend>
+              Methods and interests <span>Separate with commas</span>
+            </legend>
+            <div className={styles.pair}>
               <input
                 id="technologies"
+                aria-label="Technologies"
                 value={technologies}
                 onChange={(event) => setTechnologies(event.target.value)}
-                placeholder="Comma-separated"
-                className="focus-ring w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2.5 text-xs text-zinc-200 outline-none placeholder:text-zinc-700"
+                placeholder="Technologies"
               />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[11px] text-zinc-500" htmlFor="interests">
-                Research interests
-              </label>
               <input
                 id="interests"
+                aria-label="Research interests"
                 value={interests}
                 onChange={(event) => setInterests(event.target.value)}
-                placeholder="Comma-separated"
-                className="focus-ring w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2.5 text-xs text-zinc-200 outline-none placeholder:text-zinc-700"
+                placeholder="Research interests"
               />
             </div>
-          </div>
-
-          <div className="mt-4">
-            <div className="mb-2 text-[11px] text-zinc-500">arXiv categories</div>
-            <div className="flex flex-wrap gap-1.5">
-              {categoryOptions.map((category) => {
-                const active = categories.includes(category);
-                return (
+          </fieldset>
+          <fieldset>
+            <legend>
+              arXiv categories <span>Optional</span>
+            </legend>
+            <div className={styles.categories}>
+              {Array.from(new Set([...categoryOptions, ...categories])).map(
+                (category) => (
                   <button
                     type="button"
                     key={category}
+                    aria-pressed={categories.includes(category)}
                     onClick={() => toggleCategory(category)}
-                    className={`focus-ring rounded-md border px-2 py-1 font-mono text-[10px] transition ${
-                      active
-                        ? "border-indigo-400/30 bg-indigo-400/[0.1] text-indigo-200"
-                        : "border-zinc-800/70 text-zinc-600 hover:text-zinc-300"
-                    }`}
                   >
+                    {categories.includes(category) && (
+                      <Check size={12} className="inline mr-1" />
+                    )}
                     {category}
                   </button>
-                );
-              })}
+                ),
+              )}
             </div>
-          </div>
+          </fieldset>
 
-          <div className="mt-4 grid grid-cols-3 gap-2">
-            <div>
-              <label className="mb-1.5 block text-[10px] text-zinc-600" htmlFor="date-from">
+          <details className={styles.limits}>
+            <summary>
+              <CalendarDays size={16} /> Publication dates
+              <span>
+                {dateFrom && dateTo
+                  ? `${dateFrom} – ${dateTo}`
+                  : dateFrom ? `From ${dateFrom}` : dateTo ? `Until ${dateTo}` : "Any time"}
+              </span>
+              <ChevronDown size={16} />
+            </summary>
+            <div className={styles.dates}>
+              <label>
                 Published from
+                <input
+                  id="date-from"
+                  type="date"
+                  value={dateFrom}
+                  onChange={(event) => setDateFrom(event.target.value)}
+                />
               </label>
-              <input
-                id="date-from"
-                type="date"
-                value={dateFrom}
-                onChange={(event) => setDateFrom(event.target.value)}
-                className="focus-ring w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-2 py-2 text-[10px] text-zinc-400 outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[10px] text-zinc-600" htmlFor="date-to">
+              <label>
                 Published to
+                <input
+                  id="date-to"
+                  type="date"
+                  value={dateTo}
+                  onChange={(event) => setDateTo(event.target.value)}
+                />
               </label>
-              <input
-                id="date-to"
-                type="date"
-                value={dateTo}
-                onChange={(event) => setDateTo(event.target.value)}
-                className="focus-ring w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-2 py-2 text-[10px] text-zinc-400 outline-none"
-              />
             </div>
-            <div>
-              <label className="mb-1.5 block text-[10px] text-zinc-600" htmlFor="top-k">
-                Results
-              </label>
+          </details>
+
+          {error && (
+            <div role="alert" className={styles.error}>
+              {error}
+              <button type="submit" disabled={loading || !description.trim()}>
+                Retry matching
+              </button>
+            </div>
+          )}
+          <div className={styles.submit}>
+            <label>
+              Results
               <select
                 id="top-k"
                 value={topK}
                 onChange={(event) => setTopK(Number(event.target.value))}
-                className="focus-ring w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-2 py-2 text-[10px] text-zinc-300 outline-none"
               >
-                {[5, 10, 15, 20].map((count) => (
+                {Array.from(new Set([5, 10, 15, 20, topK])).map((count) => (
                   <option key={count} value={count}>
                     Top {count}
                   </option>
                 ))}
               </select>
-            </div>
-          </div>
-
-          {error && (
-            <div className="mt-4">
-              <ErrorBanner
-                title="Project matching failed"
-                message={error}
-                onRetry={() => void runMatch(buildRequest())}
-                retryLabel="Retry matching"
-              />
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading || !description.trim()}
-            className="focus-ring mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-100 py-2.5 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {loading ? (
-              <>
-                <Loader2 size={14} className="animate-spin" /> Matching papers
-              </>
-            ) : (
-              <>
-                Find matching papers <ArrowRight size={14} />
-              </>
-            )}
-          </button>
-
-          <div className="mt-5 border-t border-zinc-800/70 pt-4">
-            <div className="mb-2 text-[10px] uppercase tracking-wider text-zinc-600">
-              Use a sample profile
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {samples.map((sample) => (
-                <button
-                  type="button"
-                  key={sample.label}
-                  onClick={() => applySample(sample)}
-                  className="rounded-md border border-zinc-800/70 px-2.5 py-1.5 text-[10px] text-zinc-500 transition hover:border-zinc-700 hover:text-zinc-200"
-                >
-                  {sample.label}
-                </button>
-              ))}
-            </div>
+            </label>
+            <button
+              type="submit"
+              disabled={loading || Boolean(user && !description.trim())}
+              formNoValidate={!user}
+              className="studio-button"
+            >
+              {loading ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" /> Matching
+                  papers…
+                </>
+              ) : (
+                <>
+                  {user ? "Find matching papers" : "Sign in to match"}{" "}
+                  <ArrowRight size={16} />
+                </>
+              )}
+            </button>
           </div>
         </form>
 
-        <section>
+        <section
+          ref={resultsRef}
+          className={styles.results}
+          aria-label="Project matches"
+        >
           {loading ? (
-            <div className="surface-card flex min-h-[450px] flex-col justify-center rounded-xl p-8">
-              <div className="mx-auto w-full max-w-sm">
-                <div className="mb-5 flex items-center gap-2 text-sm font-medium text-zinc-200">
-                  <Sparkles size={15} className="text-indigo-300" />
-                  Mapping your project to papers
-                </div>
-                <ProgressList
-                  steps={[
-                    { label: "Validating the project profile", state: "complete" },
-                    { label: "Searching ranked paper metadata", state: "active" },
-                    { label: "Receiving match signals and evidence", state: "pending" },
-                  ]}
-                />
-              </div>
+            <div role="status" className={`studio-panel ${styles.empty}`}>
+              <Loader2 size={24} className="animate-spin" />
+              <h2>Finding related papers…</h2>
+              <p>Searching titles, abstracts and arXiv categories.</p>
+              <div className="skeleton-shimmer" />
+              <div className="skeleton-shimmer" />
             </div>
           ) : response ? (
             <>
-              <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <div className="mb-1 flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em] text-emerald-300/70">
-                    <FlaskConical size={12} /> Match results
-                  </div>
-                  <h2 className="text-lg font-medium text-zinc-100">
-                    {response.query_context.project_title || "Related papers"}
-                  </h2>
-                  <p className="mt-1 text-[11px] text-zinc-600">
-                    {response.result_count} of {response.total_candidates} candidates
-                    <span className="mx-2 text-zinc-800">·</span>
-                    {response.score_semantics}
+              <div className={styles.resultHeader}>
+                <h2>
+                  {response.query_context.project_title || "Related papers"}
+                </h2>
+              </div>
+              <p className={styles.message} role="status">
+                Showing {response.result_count} of{" "}
+                {response.total_candidates.toLocaleString("en")} candidates.{" "}
+                Higher BM25 scores indicate stronger text matches for this
+                search.
+              </p>
+              {response.message && (
+                <p className={styles.message}>{response.message}</p>
+              )}
+              {response.papers.length ? (
+                response.papers.map((paper) => (
+                  <MatchedPaper key={paper.arxiv_id} paper={paper} />
+                ))
+              ) : (
+                <div className={`studio-panel ${styles.empty}`}>
+                  <TextSearch size={24} />
+                  <h2>No close matches</h2>
+                  <p>
+                    Try a broader description or remove a category or date
+                    filter.
                   </p>
                 </div>
-              </div>
-              {response.message && (
-                <p className="mb-3 rounded-lg border border-amber-400/15 bg-amber-400/[0.05] p-3 text-xs text-amber-100/70">
-                  {response.message}
-                </p>
               )}
-              {response.papers.length > 0 ? (
-                <div className="space-y-3">
-                  {response.papers.map((paper, index) => (
-                    <PaperCard key={paper.arxiv_id} paper={paper} index={index} />
-                  ))}
-                </div>
-              ) : (
-                <div className="surface-card rounded-xl p-8 text-center text-xs text-zinc-500">
-                  No close matches found. Try a broader description or fewer category filters.
-                </div>
-              )}
+              <details className={styles.moreSamples}>
+                <summary>Try a sample project</summary>
+                <SampleList onChoose={applySample} />
+              </details>
             </>
           ) : (
-            <div className="surface-card flex min-h-[450px] flex-col items-center justify-center rounded-xl px-8 text-center">
-              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-400/15 bg-indigo-400/[0.06] text-indigo-200">
-                <FlaskConical size={20} />
-              </div>
-              <h2 className="text-sm font-medium text-zinc-300">
-                Your research map starts here
-              </h2>
-              <p className="mt-2 max-w-[350px] text-xs leading-relaxed text-zinc-600">
-                Describe the project you are building. Curator ranks papers from
-                metadata and surfaces the terms that connect each result to your work.
+            <div className={styles.suggestions}>
+              <ProjectSketch />
+              <h2>Try a sample project</h2>
+              <p>
+                Choose an example to fill in the project details. Edit it to
+                match your own research before you search.
               </p>
-              <div className="mt-5 flex flex-wrap justify-center gap-2">
-                {samples.map((sample) => (
-                  <button
-                    type="button"
-                    key={sample.label}
-                    onClick={() => applySample(sample)}
-                    className="rounded-full border border-zinc-800 px-3 py-1.5 text-[10px] text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
-                  >
-                    {sample.label}
-                  </button>
-                ))}
-              </div>
+              <SampleList onChoose={applySample} />
             </div>
           )}
         </section>
       </div>
     </div>
+  );
+}
+
+function MatchedPaper({ paper }: { paper: ProjectMatchPaper }) {
+  return (
+    <div className={styles.result}>
+      <div className={styles.score}>
+        <strong>Match #{paper.retrieval_rank}</strong>
+        {paper.search_score != null && (
+          <span>
+            BM25{" "}
+            {paper.search_score.toLocaleString("en", {
+              maximumSignificantDigits: 5,
+            })}
+          </span>
+        )}
+      </div>
+      <PaperCard paper={paper} />
+      {paper.match_signals.length > 0 && (
+        <details className={styles.signals}>
+          <summary className={styles.signalTitle}>
+            <TextSearch size={16} /> Why this paper matches{" "}
+            <ChevronDown size={16} />
+          </summary>
+          <ul>
+            {paper.match_signals.map(
+              ({ term, source_field, evidence_excerpt }, index) => (
+                <li key={index}>
+                  <strong>{term}</strong>
+                  <span>{source_field}</span>
+                  <p>{evidence_excerpt}</p>
+                </li>
+              ),
+            )}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function SampleList({
+  onChoose,
+}: {
+  onChoose: (sample: (typeof samples)[number]) => void;
+}) {
+  return (
+    <div aria-label="Sample projects" className={styles.samples}>
+      {samples.map((sample) => (
+        <button
+          type="button"
+          key={sample.label}
+          onClick={() => onChoose(sample)}
+        >
+          <sample.icon size={19} strokeWidth={1.6} aria-hidden />
+          <span>
+            <strong>{sample.label}</strong>
+            <small>{sample.technologies.slice(0, 2).join(" · ")}</small>
+          </span>
+          <ArrowUpRight size={17} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ProjectSketch() {
+  return (
+    <svg
+      aria-hidden
+      className={styles.sketch}
+      viewBox="0 0 340 155"
+      fill="none"
+      stroke="currentColor"
+    >
+      <circle cx="170" cy="78" r="68" strokeDasharray="2 5" opacity=".32" />
+      <circle cx="170" cy="78" r="52" opacity=".16" />
+      {[46, 142, 238].map((x, i) => (
+        <g
+          key={x}
+          transform={`translate(${x} ${i === 1 ? 32 : 49}) rotate(${(i - 1) * 12} 28 39)`}
+        >
+          <rect width="56" height="78" rx="3" fill="var(--surface)" />
+          <path d="M8 10h36M8 15h27" strokeWidth="2" />
+          <path d="M8 26h40M8 31h40M8 36h25M8 63h40M8 68h30" opacity=".5" />
+          <path d="M8 55C19 54 17 40 28 46S41 54 48 41" />
+        </g>
+      ))}
+      <path d="M100 90L142 78M198 78L240 90" strokeDasharray="3 3" />
+      {[100, 142, 198, 240].map((x) => (
+        <circle
+          key={x}
+          cx={x}
+          cy={x === 100 || x === 240 ? 90 : 78}
+          r="3"
+          fill="currentColor"
+        />
+      ))}
+    </svg>
   );
 }

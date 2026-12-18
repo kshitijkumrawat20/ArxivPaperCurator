@@ -7,14 +7,17 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
-  Clipboard,
   FileText,
   Loader2,
-  PanelTop,
+  BarChart3,
+  ChevronDown,
+  Code2,
+  Sigma,
+  Library,
+  NotebookText,
+  X,
   Search,
   Sparkles,
-  ThumbsDown,
-  ThumbsUp,
 } from "lucide-react";
 import Link from "next/link";
 import { SignInButton, useClerk } from "@clerk/nextjs";
@@ -23,9 +26,12 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
 import {
+  HighlightedText,
   InlineMathContent,
   MarkdownContent,
 } from "@/components/markdown-content";
+import { ReaderOutline } from "@/components/reader-outline";
+import "./paper-workspace.css";
 import { PaperThumbnail } from "@/components/paper-thumbnail";
 import { PaperCard } from "@/components/paper-card";
 import {
@@ -55,7 +61,26 @@ import {
   type SearchHit,
 } from "@/lib/api";
 
-type WorkspaceTab = "benchmarks" | "equations" | "chat" | "reader" | "brief" | "related";
+const views = [
+  { id: "reader", label: "Reader", icon: BookOpen },
+  { id: "benchmarks", label: "Results", icon: BarChart3 },
+  { id: "equations", label: "Equations", icon: Sigma },
+  { id: "code", label: "Code & models", icon: Code2 },
+  { id: "brief", label: "Deep dive", icon: NotebookText },
+  { id: "related", label: "Related", icon: Library },
+  { id: "chat", label: "Ask AI", icon: Sparkles },
+] as const;
+const extraViews = views.filter(
+  ({ id }) => !["reader", "benchmarks", "chat"].includes(id),
+);
+
+function scrollToPaperView() {
+  requestAnimationFrame(() => {
+    document.getElementById("paper-view-content")?.scrollIntoView({ block: "start" });
+  });
+}
+
+type WorkspaceTab = (typeof views)[number]["id"];
 type ReaderMode = "reader" | "pdf";
 type PipelineState = "not-prepared" | "preparing" | "ready" | "error";
 
@@ -74,7 +99,9 @@ interface AskTurn {
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
-  return error instanceof Error ? error.message : "The request could not be completed.";
+  return error instanceof Error
+    ? error.message
+    : "The request could not be completed.";
 }
 
 function valueAsText(value: unknown): string {
@@ -97,9 +124,7 @@ function valueAsText(value: unknown): string {
   return "";
 }
 
-function parseSections(
-  sections: PaperResponse["sections"],
-): ParsedSection[] {
+function parseSections(sections: PaperResponse["sections"]): ParsedSection[] {
   return (sections ?? []).map((section, index) => {
     const titleValue =
       section.title ?? section.section_title ?? section.heading ?? section.name;
@@ -138,9 +163,11 @@ function escapeBibtex(value: string): string {
 
 function paperBibtex(paper: PaperResponse): string {
   const year = paper.published_date.match(/\d{4}/)?.[0] ?? "unknown";
-  const firstAuthor = (
-    paper.authors[0]?.split(/\s+/).pop() ?? "arxiv"
-  ).replace(/[^a-zA-Z0-9_-]/g, "") || "arxiv";
+  const firstAuthor =
+    (paper.authors[0]?.split(/\s+/).pop() ?? "arxiv").replace(
+      /[^a-zA-Z0-9_-]/g,
+      "",
+    ) || "arxiv";
   const key = `${firstAuthor}_${year}_${paper.arxiv_id.replace(/[^a-zA-Z0-9]/g, "")}`;
   const author = paper.authors.map(escapeBibtex).join(" and ");
   return [
@@ -159,25 +186,6 @@ function paperBibtex(paper: PaperResponse): string {
     .join("\n");
 }
 
-function HighlightText({
-  text,
-  query,
-}: Readonly<{ text: string; query: string }>) {
-  const needle = query.trim();
-  if (!needle) return <>{text}</>;
-  const index = text.toLowerCase().indexOf(needle.toLowerCase());
-  if (index < 0) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, index)}
-      <mark className="rounded bg-amber-500/15 px-0.5 text-amber-100">
-        {text.slice(index, index + needle.length)}
-      </mark>
-      {text.slice(index + needle.length)}
-    </>
-  );
-}
-
 export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const { user } = useAuth();
   const { openSignIn } = useClerk();
@@ -187,12 +195,17 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const [paperError, setPaperError] = useState<string | null>(null);
   const [readerMode, setReaderMode] = useState<ReaderMode>("reader");
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("reader");
-  const [abstractOpen, setAbstractOpen] = useState(false);
-  const [triageOpen, setTriageOpen] = useState(true);
+  const [abstractOpen, setAbstractOpen] = useState(true);
+  const [triageOpen, setTriageOpen] = useState(
+    () =>
+      typeof window === "undefined" ||
+      window.matchMedia("(min-width: 1050px)").matches,
+  );
   const [searchTerm, setSearchTerm] = useState("");
-  const [highlightedTarget, setHighlightedTarget] = useState<string | null>(null);
+  const [highlightedTarget, setHighlightedTarget] = useState<string | null>(
+    null,
+  );
   const [evidenceNotice, setEvidenceNotice] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const [pipelineState, setPipelineState] =
     useState<PipelineState>("not-prepared");
@@ -221,7 +234,8 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const [relatedLoading, setRelatedLoading] = useState(false);
   const [relatedError, setRelatedError] = useState<string | null>(null);
 
-  const readerRef = useRef<HTMLDivElement | null>(null);
+  const [evidenceOrigin, setEvidenceOrigin] = useState<WorkspaceTab>("chat");
+  const evidenceButtonId = useRef("");
   const askEndRef = useRef<HTMLDivElement | null>(null);
   const highlightTimeoutRef = useRef<number | null>(null);
 
@@ -255,7 +269,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
       } catch (error) {
         if (signal?.aborted) return;
         setPaperError(getErrorMessage(error));
-        setPaper(null);
+        setPaper((current) => (current?.arxiv_id === arxivId ? current : null));
       } finally {
         if (!signal?.aborted) setPaperLoading(false);
       }
@@ -366,7 +380,8 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   }, [paper, loadChunks, loadRelated]);
 
   useEffect(() => {
-    askEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const list = askEndRef.current?.parentElement;
+    if (list && askTurns.length) list.scrollTop = list.scrollHeight;
   }, [askTurns, askLoading]);
 
   useEffect(
@@ -377,16 +392,6 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
     },
     [],
   );
-
-  async function copyArxivId() {
-    try {
-      await navigator.clipboard.writeText(arxivId);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setEvidenceNotice("Clipboard access is unavailable in this browser.");
-    }
-  }
 
   async function performPreparation(): Promise<boolean> {
     setPipelineState("preparing");
@@ -405,9 +410,11 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
       }
       setPipelineState("ready");
       setPreparationError(null);
-      if (paper) {
-        const controller = new AbortController();
-        void loadChunks(paper, controller.signal);
+      if (paper && !paper.raw_text && !sections.length) {
+        // Refresh the reader once the previously unavailable full text is ready.
+        void loadPaper();
+      } else if (paper) {
+        void loadChunks(paper);
       }
       return true;
     } catch (error) {
@@ -418,14 +425,20 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   }
 
   async function handlePrepare() {
-    if (!user) { void openSignIn(); return; }
+    if (!user) {
+      void openSignIn();
+      return;
+    }
     setPipelinePhase("preparing");
     await performPreparation();
     setPipelinePhase(null);
   }
 
   async function generateBrief() {
-    if (!user) { void openSignIn(); return; }
+    if (!user) {
+      void openSignIn();
+      return;
+    }
     chooseView("brief");
     setBriefError(null);
     if (pipelineState !== "ready") {
@@ -449,7 +462,10 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   }
 
   async function generateInsights() {
-    if (!user) { void openSignIn(); return; }
+    if (!user) {
+      void openSignIn();
+      return;
+    }
     setInsightsGenerating(true);
     setInsightsError(null);
     try {
@@ -464,7 +480,10 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   }
 
   async function submitQuestion(question = askInput) {
-    if (!user) { void openSignIn(); return; }
+    if (!user) {
+      void openSignIn();
+      return;
+    }
     const normalized = question.trim();
     if (!normalized || askLoading) return;
     const turnId = `ask-${Date.now()}`;
@@ -498,7 +517,10 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   }
 
   async function retryQuestion(turnId: string, question: string) {
-    if (!user) { void openSignIn(); return; }
+    if (!user) {
+      void openSignIn();
+      return;
+    }
     if (askLoading) return;
     setAskTurns((current) =>
       current.map((turn) =>
@@ -510,34 +532,37 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
     setAskLoading(true);
     try {
       const response = await askAboutPaper(arxivId, {
-          query: question,
-          top_k: 5,
-          use_hybrid: true,
+        query: question,
+        top_k: 5,
+        use_hybrid: true,
       });
       setAskTurns((current) =>
-          current.map((turn) =>
-            turn.id === turnId ? { ...turn, response, error: undefined } : turn,
-          ),
+        current.map((turn) =>
+          turn.id === turnId ? { ...turn, response, error: undefined } : turn,
+        ),
       );
     } catch (error) {
       const message = getErrorMessage(error);
       setAskTurns((current) =>
-          current.map((turn) =>
-            turn.id === turnId ? { ...turn, error: message } : turn,
-          ),
+        current.map((turn) =>
+          turn.id === turnId ? { ...turn, error: message } : turn,
+        ),
       );
     } finally {
       setAskLoading(false);
     }
   }
 
-  function focusEvidence(reference: {
-    chunk_id?: string | null;
-    chunk_index?: number | null;
-    section_name?: string | null;
-    section_title?: string | null;
-    excerpt: string;
-  }) {
+  function focusEvidence(
+    buttonId: string,
+    reference: {
+      chunk_id?: string | null;
+      chunk_index?: number | null;
+      section_name?: string | null;
+      section_title?: string | null;
+      excerpt: string;
+    },
+  ) {
     const excerptNeedle = normalizeText(reference.excerpt).slice(0, 90);
     const sectionName = reference.section_name ?? reference.section_title ?? "";
     const chunkIndex = chunkHits.findIndex(
@@ -555,45 +580,55 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
           normalizeText(section.content).includes(excerptNeedle)),
     );
 
-    let target: string | null = null;
-    let targetId: string | null = null;
-    if (chunkIndex >= 0) {
-      target = `chunk-${chunkIndex}`;
-      targetId = `reader-chunk-${chunkIndex}`;
-    } else if (sectionIndex >= 0) {
-      target = `section-${sectionIndex}`;
-      targetId = `reader-section-${sectionIndex}`;
-    }
+    const rawMatch =
+      !sections.length &&
+      excerptNeedle.length > 20 &&
+      normalizeText(paper?.raw_text ?? "").includes(excerptNeedle);
+    const target =
+      chunkIndex >= 0
+        ? `chunk-${chunkIndex}`
+        : sectionIndex >= 0
+          ? `section-${sectionIndex}`
+          : rawMatch
+            ? "section-0"
+            : null;
 
-    chooseView("reader");
+    setEvidenceOrigin(workspaceTab);
+    evidenceButtonId.current = buttonId;
+    chooseView("reader", false);
     setReaderMode("reader");
     setEvidenceNotice(
       target
-        ? `Showing evidence from ${sectionName || reference.chunk_id || "the paper"}.`
-        : `This excerpt is available as evidence (${reference.chunk_id ?? "paper source"}), but no matching parsed section or search hit was returned.`,
+        ? `Evidence from ${sectionName || reference.chunk_id || "this paper"}`
+        : "No matching passage was found in the available text.",
     );
-    if (!target || !targetId) return;
-
     setHighlightedTarget(target);
-    setSearchTerm(reference.excerpt.split(/\s+/).slice(0, 5).join(" "));
-    if (highlightTimeoutRef.current !== null) {
+    setSearchTerm(
+      target ? reference.excerpt.trim().split(/\s+/).slice(0, 5).join(" ") : "",
+    );
+    if (highlightTimeoutRef.current !== null)
       window.clearTimeout(highlightTimeoutRef.current);
-    }
     highlightTimeoutRef.current = window.setTimeout(
       () => setHighlightedTarget(null),
       5000,
     );
-    window.setTimeout(
-      () =>
-        document
-          .getElementById(targetId)
-          ?.scrollIntoView({ behavior: "smooth", block: "center" }),
-      50,
-    );
+    requestAnimationFrame(() => {
+      const element = document.getElementById(
+        target ? `reader-${target}` : "reader-notice",
+      );
+      const sources = element?.closest("details");
+      if (sources) sources.open = true;
+      element?.focus({ preventScroll: true });
+      (element?.querySelector("mark") ?? element)?.scrollIntoView({
+        block: "center",
+      });
+    });
   }
 
   function dismissEvidenceNotice() {
     setEvidenceNotice(null);
+    setHighlightedTarget(null);
+    setSearchTerm("");
   }
 
   const ready = pipelineState === "ready";
@@ -625,59 +660,84 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
     },
   ];
 
-  function chooseView(view: WorkspaceTab) {
+  const reading = workspaceTab === "reader" || workspaceTab === "chat";
+  const readingPosition = useRef<number | null>(null);
+  const selectedExtra = extraViews.find(({ id }) => id === workspaceTab);
+  const counts = {
+    benchmarks: insights?.benchmarks.length,
+    equations: insights?.key_equations.length,
+  };
+
+  function chooseView(view: WorkspaceTab, scroll = true) {
     setWorkspaceTab(view);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", view);
     url.hash = "";
     window.history.replaceState(window.history.state, "", url);
+    if (!scroll || view === workspaceTab) return;
+
+    // On desktop, toggling Ask AI only swaps the right rail.
+    const keepsReader = (tab: WorkspaceTab) =>
+      tab === "reader" || (tab === "chat" && window.innerWidth >= 1050);
+    if (keepsReader(workspaceTab) && keepsReader(view)) return;
+    if (keepsReader(workspaceTab)) readingPosition.current = window.scrollY;
+    const saved = readingPosition.current;
+    if (keepsReader(view) && saved !== null) {
+      requestAnimationFrame(() => window.scrollTo({ top: saved }));
+    } else {
+      scrollToPaperView();
+    }
   }
 
   useEffect(() => {
+    if (!paper) return;
     function syncView() {
+      readingPosition.current = null;
       const url = new URL(window.location.href);
-      const requested = url.searchParams.get("tab");
-      const valid = ["benchmarks", "equations", "chat", "reader", "brief", "related"].includes(requested ?? "");
-      setWorkspaceTab(valid ? requested as WorkspaceTab : url.hash === "#results" || (insights?.benchmarks.length ?? 0) > 0 ? "benchmarks" : "chat");
-      if ((valid || url.hash === "#results") && !insightsLoading) {
-        requestAnimationFrame(() => document.getElementById("workspace-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      const requested = views.find(
+        (view) => view.id === url.searchParams.get("tab"),
+      );
+      setWorkspaceTab(
+        requested?.id ?? (url.hash === "#results" ? "benchmarks" : "reader"),
+      );
+      if (requested || url.hash === "#results") {
+        scrollToPaperView();
       }
     }
     syncView();
     window.addEventListener("popstate", syncView);
     return () => window.removeEventListener("popstate", syncView);
-  }, [arxivId, insightsLoading, insights?.benchmarks.length]);
+  }, [paper?.arxiv_id]);
 
   return (
-    <div className="min-h-full bg-[var(--canvas)]">
-      <div className="relative z-10 flex min-h-[62px] flex-wrap items-center justify-between gap-3 border-b border-zinc-800 bg-[var(--shell)] px-4 py-2.5 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
+    <div className="paper-desk">
+      <div className="paper-actions">
+        <div className="paper-origin">
           <button
             type="button"
+            aria-label="Back to papers"
             onClick={() => {
               const sameOriginReferrer =
                 document.referrer &&
                 new URL(document.referrer).origin === window.location.origin;
-              if (window.history.length > 1 && sameOriginReferrer) router.back();
+              if (window.history.length > 1 && sameOriginReferrer)
+                router.back();
               else router.push("/discover");
             }}
             className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-xs text-zinc-400 transition hover:bg-zinc-800/70 hover:text-zinc-200"
           >
-            <ArrowLeft size={14} /> <span className="hidden sm:inline">Back</span>
+            <ArrowLeft size={14} />{" "}
+            <span className="hidden sm:inline">Back</span>
           </button>
           <span className="hidden h-5 w-px bg-zinc-800 sm:block" />
           <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 font-mono text-[11px] text-zinc-300">
             <span className="text-zinc-400">arXiv:</span>
             <span className="truncate">{arxivId}</span>
-            <button
-              type="button"
-              onClick={() => void copyArxivId()}
-              aria-label="Copy arXiv ID"
-              title={copied ? "Copied" : "Copy arXiv ID"}
-              className="ml-1 rounded p-0.5 text-zinc-400 hover:text-zinc-200"
-            >
-              {copied ? <Check size={12} /> : <Clipboard size={12} />}
-            </button>
+            <CopyButton
+              text={arxivId}
+              label="Copy arXiv ID"
+              className="ml-1 rounded p-0.5"
+            />
           </span>
           <a
             href={paper?.pdf_url || pdfUrl}
@@ -699,7 +759,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
           </a>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="paper-tools">
           {paper && (
             <CopyButton
               text={bibtex}
@@ -741,12 +801,12 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               }`}
             />
             {pipelineState === "ready"
-              ? `Indexed & Ready${preparation ? ` · ${preparation.chunks_indexed} chunks` : ""}`
+              ? `Indexed${preparation ? ` · ${preparation.chunks_indexed} chunks` : ""}`
               : pipelineState === "preparing"
-                ? "Fetching & Parsing PDF"
+                ? "Preparing paper"
                 : pipelineState === "error"
-                  ? "Preparation needs retry"
-                  : "Not Prepared"}
+                  ? "Retry preparation"
+                  : "Prepare paper"}
           </button>
         </div>
       </div>
@@ -756,7 +816,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
           <PaperReaderSkeleton />
         </div>
       )}
-      {paperError && !paper && (
+      {paperError && (
         <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-7 lg:px-10">
           <ErrorBanner
             title="Paper details could not be loaded"
@@ -768,1011 +828,1075 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
       )}
 
       {paper && (
-        <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-7 sm:py-8 lg:px-10">
-          <nav
-            aria-label="Breadcrumb"
-            className="mb-4 flex flex-wrap items-center gap-2 font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400"
-          >
-            <Link
-              href="/discover"
-              className="transition hover:text-zinc-300"
-            >
-              Papers
-            </Link>
-            <span aria-hidden="true" className="text-zinc-400">/</span>
-            <span className="rounded border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5 text-zinc-400">
-              {paper.categories[0] ?? "arXiv"}
-            </span>
-            <span aria-hidden="true" className="text-zinc-400">/</span>
-            <span>arXiv:{paper.arxiv_id}</span>
-            <span aria-hidden="true" className="text-zinc-400">/</span>
-            <time dateTime={paper.published_date}>
-              {shortDate(paper.published_date)}
-            </time>
-          </nav>
-
-          <header className="mb-6 grid items-start gap-6 sm:grid-cols-[144px_minmax(0,1fr)] xl:grid-cols-[180px_minmax(0,1fr)]">
-            <PaperThumbnail key={arxivId} arxivId={arxivId} title={paper.title} className="mx-auto w-32 sm:mx-0 sm:w-full" />
+        <div className="paper-body">
+          <header className="paper-masthead">
+            <PaperThumbnail
+              arxivId={arxivId}
+              title={paper.title}
+              className="paper-cover"
+            />
             <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-cyan-300">
-                <BookOpen size={11} /> Research paper
-              </span>
-              {paper.pdf_processed && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2 py-1 text-[9px] text-cyan-300">
-                  <Check size={10} /> Parsed
-                </span>
-              )}
-            </div>
-            <h1 className="mt-4 max-w-[1050px] text-[26px] font-semibold leading-[1.24] tracking-[-0.035em] text-zinc-50 sm:text-[34px]">
-              <InlineMathContent>{paper.title}</InlineMathContent>
-            </h1>
-            <div className="mt-3 text-[12px] leading-relaxed text-zinc-400">
-              {paper.authors.length > 4 ? (
-                <details className="group max-w-4xl">
-                  <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-2 rounded-sm">
-                    <span>{paper.authors.slice(0, 4).join(", ")}</span>
-                    <span className="font-mono text-[10px] text-cyan-300">
-                      +{paper.authors.length - 4} more
-                    </span>
-                  </summary>
-                  <p className="mt-2 text-zinc-400">
-                    {paper.authors.join(", ")}
-                  </p>
-                </details>
-              ) : (
-                paper.authors.join(", ")
-              )}
-            </div>
-            {(paper.parser_used || paper.pdf_processing_date) && (
-              <div className="mt-2 flex flex-wrap items-center gap-x-2 text-[10px] text-zinc-400">
-                {paper.parser_used && <span>Parsed with {paper.parser_used}</span>}
-                {paper.parser_used && paper.pdf_processing_date && (
-                  <span className="text-zinc-400">·</span>
-                )}
-                {paper.pdf_processing_date && (
-                  <span>Processed {shortDate(paper.pdf_processing_date)}</span>
+              <div className="publication">
+                <Link href="/discover">Papers</Link>
+                <span aria-hidden="true">/</span>
+                <time dateTime={paper.published_date}>
+                  {shortDate(paper.published_date)}
+                </time>
+                {paper.pdf_processed && (
+                  <span title={paper.parser_used ?? undefined}>
+                    <Check size={13} /> Parsed
+                  </span>
                 )}
               </div>
-            )}
+              <h1>
+                <InlineMathContent>{paper.title}</InlineMathContent>
+              </h1>
+              <div className="paper-authors">
+                {paper.authors.length > 4 ? (
+                  <details className="group max-w-4xl">
+                    <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-2 rounded-sm">
+                      <span>{paper.authors.slice(0, 4).join(", ")}</span>
+                      <span className="font-mono text-cyan-300">
+                        <span className="group-open:hidden">
+                          +{paper.authors.length - 4} more
+                        </span>
+                        <span className="hidden group-open:inline">
+                          Show fewer
+                        </span>
+                      </span>
+                    </summary>
+                    <p className="mt-2 text-zinc-400">
+                      {paper.authors.slice(4).join(", ")}
+                    </p>
+                  </details>
+                ) : (
+                  paper.authors.join(", ")
+                )}
+              </div>
+              <div className="paper-categories">
+                {paper.categories.map((category) => (
+                  <Link
+                    key={category}
+                    href={`/discover?category=${encodeURIComponent(category)}`}
+                  >
+                    {category}
+                  </Link>
+                ))}
+              </div>
             </div>
           </header>
 
-          <section className="grid items-start gap-5 lg:grid-cols-12">
-            <div className="min-w-0 space-y-5 lg:col-span-8">
-              <div>
-                <button type="button" aria-expanded={triageOpen} aria-controls="paper-triage" onClick={() => setTriageOpen(open => !open)} className="focus-ring mb-3 flex w-full items-center justify-between rounded-md text-left text-xs font-medium text-zinc-300 hover:text-cyan-300">
-                  <span>30-second summary</span><span>{triageOpen ? "Hide −" : "Show +"}</span>
+          <nav id="workspace-tabs" aria-label="Paper views">
+            {views.map(({ id, label, icon: Icon }) => {
+              const count =
+                id === "benchmarks" || id === "equations"
+                  ? counts[id]
+                  : undefined;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-view={id}
+                  aria-pressed={workspaceTab === id}
+                  aria-controls="paper-view-content"
+                  onClick={() => chooseView(id)}
+                >
+                  <Icon size={16} />
+                  {label}
+                  {count !== undefined && <span>{count}</span>}
                 </button>
-                <div id="paper-triage" hidden={!triageOpen}>
+              );
+            })}
+            <label className="more-views" data-active={Boolean(selectedExtra)}>
+              <span>
+                {selectedExtra?.id === "code" ? "Code" : selectedExtra?.label ?? "More"}
+              </span>
+              <ChevronDown size={14} />
+              <select
+                aria-label="More paper views"
+                value={selectedExtra?.id ?? ""}
+                onChange={(event) =>
+                  chooseView(event.target.value as WorkspaceTab)
+                }
+              >
+                <option value="" disabled>
+                  More views
+                </option>
+                {extraViews.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </nav>
+          <div id="paper-view-content" data-view={workspaceTab}>
+            {workspaceTab === "code" && (
+              <section className="paper-code">
                 {insightsLoading || insightsGenerating ? (
                   <PaperInsightsSkeleton />
                 ) : insights ? (
-                  <PaperTriageBanner insights={insights} />
-                ) : (
-                  <InsightsFallback
-                    notFound={insightsNotFound}
-                    error={insightsError}
-                    generating={insightsGenerating}
-                    onGenerate={() => void generateInsights()}
-                    onRetry={() => void loadInsights()}
-                  />
-                )}
-                </div>
-              </div>
-
-              <section className="rounded-lg border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4 sm:p-5">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <h2 className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-400">
-                    Abstract
-                  </h2>
-                  <span className="font-mono text-[9px] text-zinc-400">
-                    {paper.abstract.length.toLocaleString()} chars
-                  </span>
-                </div>
-                <p className={`max-w-prose text-[12px] leading-[1.9] text-zinc-400 sm:text-[13px] ${abstractOpen ? "" : "line-clamp-3"}`}>
-                  {paper.abstract}
-                </p>
-                <button type="button" onClick={() => setAbstractOpen((open) => !open)} className="focus-ring mt-2 text-[11px] font-medium text-cyan-400 hover:text-cyan-300">{abstractOpen ? "Show less ▴" : "Read full abstract ▾"}</button>
-                <div className="mt-4 flex flex-wrap gap-1.5 border-t border-zinc-800 pt-3">
-                  {paper.categories.map((category) => (
-                    <span
-                      key={category}
-                      className="rounded-md border border-cyan-500/30 bg-cyan-500/15 px-2 py-1 font-mono text-[9px] text-cyan-300"
-                    >
-                      {category}
-                    </span>
-                  ))}
-                </div>
-              </section>
-
-              {(insightTasks.length > 0 || insightMethods.length > 0) && (
-                <div className="space-y-2 border-t border-zinc-800 pt-3">
-                  {insightTasks.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
-                        Tasks
-                      </span>
-                      {insightTasks.map((task) => (
-                        <Link
-                          key={task}
-                          href={`/tasks?task=${encodeURIComponent(task)}`}
-                          className="focus-ring rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2.5 py-1.5 text-[10px] text-cyan-400 transition hover:border-cyan-500/30 hover:text-cyan-300"
-                        >
-                          {task}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                  {insightMethods.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
-                        Methods
-                      </span>
-                      {insightMethods.map((method) => (
-                        <span
-                          key={method}
-                          className="rounded-full border border-zinc-800 bg-zinc-950/60 px-2.5 py-1.5 font-mono text-[9px] text-zinc-400"
-                        >
-                          {method}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <aside className="min-w-0 lg:sticky lg:top-[78px] lg:col-span-4">
-              {insightsLoading || insightsGenerating ? (
-                <PaperInsightsSkeleton />
-              ) : insights ? (
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
-                  <CodeAndReproCard insights={insights} title={paper.title} />
-                </div>
-              ) : (
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
-                  <h2 className="mb-3 text-sm font-semibold text-zinc-100">
-                    Code &amp; Models
-                  </h2>
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
-                    <span className="text-[10px] text-zinc-300">
-                      No official repository linked
-                    </span>
-                    <a
-                      href={`https://github.com/search?q=${encodeURIComponent(`${paper.title} arXiv code`)}&type=repositories`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="focus-ring inline-flex items-center gap-1 text-[10px] text-cyan-400 transition hover:text-cyan-300"
-                    >
-                      Search GitHub <ArrowUpRight size={10} />
-                    </a>
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
+                    <CodeAndReproCard insights={insights} title={paper.title} />
                   </div>
-                  <p className="mt-3 text-[10px] leading-relaxed text-zinc-400">
-                    Generate paper insights to find linked repositories,
-                    artifacts, and implementation details.
-                  </p>
-                  {insightsError && (
-                    <p role="alert" className="mt-2 text-[10px] text-rose-300">
-                      {insightsError}
+                ) : (
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
+                    <h2 className="mb-3 text-sm font-semibold text-zinc-100">
+                      Code &amp; Models
+                    </h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
+                      <span className="text-[10px] text-zinc-300">
+                        No official repository linked
+                      </span>
+                      <a
+                        href={`https://github.com/search?q=${encodeURIComponent(`${paper.title} arXiv code`)}&type=repositories`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="focus-ring inline-flex items-center gap-1 text-[10px] text-cyan-400 transition hover:text-cyan-300"
+                      >
+                        Search GitHub <ArrowUpRight size={10} />
+                      </a>
+                    </div>
+                    <p className="mt-3 text-[10px] leading-relaxed text-zinc-400">
+                      Generate paper insights to find linked repositories,
+                      artifacts, and implementation details.
                     </p>
-                  )}
-                </div>
-              )}
-            </aside>
-          </section>
+                    {insightsError && (
+                      <p
+                        role="alert"
+                        className="mt-2 text-[10px] text-rose-300"
+                      >
+                        {insightsError}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {(insightTasks.length > 0 || insightMethods.length > 0) && (
+                  <div className="space-y-2 border-t border-zinc-800 pt-3">
+                    {insightTasks.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
+                          Tasks
+                        </span>
+                        {insightTasks.map((task) => (
+                          <Link
+                            key={task}
+                            href={`/tasks?task=${encodeURIComponent(task)}`}
+                            className="focus-ring rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2.5 py-1.5 text-[10px] text-cyan-400 transition hover:border-cyan-500/30 hover:text-cyan-300"
+                          >
+                            {task}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                    {insightMethods.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
+                          Methods
+                        </span>
+                        {insightMethods.map((method) => (
+                          <span
+                            key={method}
+                            className="rounded-full border border-zinc-800 bg-zinc-950/60 px-2.5 py-1.5 font-mono text-[9px] text-zinc-400"
+                          >
+                            {method}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {(paper.parser_used || paper.pdf_processing_date) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-x-2 text-[10px] text-zinc-400">
+                    {paper.parser_used && (
+                      <span>Parsed with {paper.parser_used}</span>
+                    )}
+                    {paper.parser_used && paper.pdf_processing_date && (
+                      <span className="text-zinc-400">·</span>
+                    )}
+                    {paper.pdf_processing_date && (
+                      <span>
+                        Processed {shortDate(paper.pdf_processing_date)}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+            {preparationError && workspaceTab !== "brief" && (
+              <div className="mt-6">
+                <ErrorBanner
+                  title="Paper preparation did not finish"
+                  message={preparationError}
+                  onRetry={() => void handlePrepare()}
+                  retryLabel="Retry preparation"
+                />
+              </div>
+            )}
 
-          <nav id="workspace-tabs" aria-label="Paper views" className="mt-8 flex scroll-mt-20 flex-wrap items-center justify-between gap-3 border-t border-zinc-800 pt-4">
-            <div className="grid w-full grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-zinc-950/60 p-1 sm:grid-cols-3 lg:flex lg:w-auto lg:flex-wrap">
-              {([
-                ["benchmarks", "Results", insights?.benchmarks.length],
-                ["equations", "Equations", insights?.key_equations.length],
-                ["chat", "Ask AI", undefined],
-                ["reader", "Paper reader", undefined],
-                ["brief", "Deep dive", undefined],
-                ["related", "Related papers", undefined],
-              ] as [WorkspaceTab, string, number | undefined][]).map(([id, label, count]) => (
-                <button key={id} type="button" aria-pressed={workspaceTab === id} aria-controls="paper-view-content" onClick={() => chooseView(id)}
-                  className={`focus-ring flex items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition ${workspaceTab === id ? "bg-zinc-800 text-cyan-300" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"}`}>
-                  {label}{count !== undefined && <span className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">{count}</span>}
-                </button>
-              ))}
+            <div
+              className={`mt-5 ${workspaceTab === "benchmarks" ? "" : "hidden"}`}
+            >
+              <section
+                id="results"
+                className="scroll-mt-24 rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4 sm:p-5"
+                aria-label="Results and benchmarks"
+              >
+                {insightsLoading || insightsGenerating ? (
+                  <div
+                    role="status"
+                    className="flex items-center justify-center gap-2 py-10 text-[11px] text-zinc-400"
+                  >
+                    <Loader2 size={14} className="animate-spin text-cyan-300" />
+                    Loading benchmark results…
+                  </div>
+                ) : (
+                  <BenchmarksPanel benchmarks={insights?.benchmarks ?? []} />
+                )}
+              </section>
             </div>
-          </nav>
-          <div id="paper-view-content">
 
-          {preparationError && (
-            <div className="mt-6">
-              <ErrorBanner
-                title="Paper preparation did not finish"
-                message={preparationError}
-                onRetry={() => void handlePrepare()}
-                retryLabel="Retry preparation"
-              />
-            </div>
-          )}
-
-          <div className={`mt-5 ${workspaceTab === "benchmarks" ? "" : "hidden"}`}>
             <section
-              id="results"
-              className="scroll-mt-24 rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4 sm:p-5"
-              aria-label="Results and benchmarks"
+              id="workbench"
+              className={`mt-5 ${workspaceTab === "equations" ? "" : "hidden"}`}
             >
               {insightsLoading || insightsGenerating ? (
-                <div
-                  role="status"
-                  className="flex items-center justify-center gap-2 py-10 text-[11px] text-zinc-400"
-                >
-                  <Loader2 size={14} className="animate-spin text-cyan-300" />
-                  Loading benchmark results…
+                <div className="py-10 text-center text-xs text-zinc-400">
+                  Loading equations…
                 </div>
               ) : (
-                <BenchmarksPanel benchmarks={insights?.benchmarks ?? []} />
+                <MathSymbolsPanel equations={insights?.key_equations ?? []} />
               )}
             </section>
-          </div>
-
-          <section id="workbench" className={`mt-5 ${workspaceTab === "equations" ? "" : "hidden"}`}>
-            {insightsLoading || insightsGenerating ? <div className="py-10 text-center text-xs text-zinc-400">Loading equations…</div> : <MathSymbolsPanel equations={insights?.key_equations ?? []} />}
-          </section>
-          <div className="mt-5 min-w-0">
-        <section
-          ref={readerRef}
-          hidden={workspaceTab !== "reader"}
-          aria-label="Paper reader"
-          className="min-w-0 rounded-2xl border border-zinc-800 bg-[var(--surface)] px-4 py-5 sm:px-6 sm:py-6"
-        >
-          {paper && (
-            <article className="mx-auto w-full max-w-[860px]">
-              {preparationError && (
-                <div className="mb-5">
-                  <ErrorBanner
-                    title="Paper preparation did not finish"
-                    message={preparationError}
-                    onRetry={() => void handlePrepare()}
-                    retryLabel="Retry preparation"
-                  />
-                </div>
+            <div className={reading ? "reading-layout" : "paper-secondary"}>
+              {reading && (
+                <ReaderOutline
+                  sections={sections}
+                  hasRawText={Boolean(paper.raw_text)}
+                  onAbstractJump={() => setAbstractOpen(true)}
+                  search={searchTerm}
+                  onSearch={setSearchTerm}
+                  pdf={readerMode === "pdf"}
+                  onModeChange={(mode) => {
+                    if (mode !== readerMode) {
+                      setReaderMode(mode);
+                      scrollToPaperView();
+                    }
+                  }}
+                />
               )}
-
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
-                <div>
-                  <h2 className="text-sm font-medium text-zinc-200">
-                    Full-text reader
-                  </h2>
-                  <p className="mt-0.5 text-[10px] text-zinc-400">
-                    Read the paper and inspect cited sources
-                  </p>
-                </div>
-                <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950/80 p-1">
+              {workspaceTab === "reader" && (
+                <aside className="paper-notes">
                   <button
                     type="button"
-                    onClick={() => setReaderMode("reader")}
-                    className={`focus-ring inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[10px] transition ${
-                      readerMode === "reader"
-                        ? "bg-zinc-800 text-zinc-100"
-                        : "text-zinc-400 hover:text-zinc-300"
-                    }`}
+                    aria-expanded={triageOpen}
+                    aria-controls="paper-triage"
+                    onClick={() => setTriageOpen((open) => !open)}
                   >
-                    <FileText size={11} /> Structured reader
+                    <Sparkles size={16} />
+                    30-second summary
+                    <ChevronDown size={15} />
                   </button>
+                  <div id="paper-triage" hidden={!triageOpen}>
+                    {insightsLoading || insightsGenerating ? (
+                      <PaperInsightsSkeleton />
+                    ) : insights ? (
+                      <PaperTriageBanner insights={insights} />
+                    ) : (
+                      <InsightsFallback
+                        notFound={insightsNotFound}
+                        error={insightsError}
+                        generating={insightsGenerating}
+                        onGenerate={() => void generateInsights()}
+                        onRetry={() => void loadInsights()}
+                      />
+                    )}
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setReaderMode("pdf")}
-                    className={`focus-ring inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[10px] transition ${
-                      readerMode === "pdf"
-                        ? "bg-zinc-800 text-zinc-100"
-                        : "text-zinc-400 hover:text-zinc-300"
-                    }`}
+                    className="notes-question"
+                    onClick={() => chooseView("chat")}
                   >
-                    <PanelTop size={11} /> PDF preview
+                    Ask about this paper <ArrowUpRight size={15} />
                   </button>
-                </div>
-              </div>
-
-              {evidenceNotice && (
-                <div className="mt-4 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/15 px-3 py-2.5 text-[10px] text-amber-300">
-                  <Sparkles size={12} className="shrink-0" />
-                  <span className="flex-1">{evidenceNotice}</span>
-                  <button
-                    type="button"
-                    onClick={dismissEvidenceNotice}
-                    aria-label="Dismiss evidence notice"
-                    className="text-amber-300 hover:text-amber-100"
-                  >
-                    ×
-                  </button>
-                </div>
+                </aside>
               )}
-
-              {readerMode === "pdf" ? (
-                <div className="mt-4 h-[70vh] min-h-[500px] overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
-                  <iframe
-                    title={`PDF preview for ${paper.title}`}
-                    src={pdfUrl}
-                    className="h-full w-full border-0 bg-white"
-                  />
-                </div>
-              ) : (
-                <>
-                  <div className="mt-4 flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2">
-                    <Search size={13} className="shrink-0 text-zinc-400" />
-                    <input
-                      value={searchTerm}
-                      onChange={(event) => setSearchTerm(event.target.value)}
-                      placeholder="Highlight a keyword or phrase in this paper..."
-                      aria-label="Highlight text in paper"
-                      className="min-w-0 flex-1 bg-transparent text-[11px] text-zinc-300 outline-none placeholder:text-zinc-400"
-                    />
-                    {searchTerm && (
+              <section
+                hidden={!reading}
+                aria-label="Paper reader"
+                className="reading-column"
+              >
+                <article>
+                  {evidenceNotice && (
+                    <div id="reader-notice" tabIndex={-1} role="status">
+                      <span>{evidenceNotice}</span>
                       <button
                         type="button"
-                        onClick={() => setSearchTerm("")}
-                        className="text-[10px] text-zinc-400 hover:text-zinc-300"
+                        onClick={() => {
+                          dismissEvidenceNotice();
+                          chooseView(evidenceOrigin, false);
+                          requestAnimationFrame(() => {
+                            const button = document.getElementById(
+                              evidenceButtonId.current,
+                            );
+                            if (button) {
+                              button.focus({ preventScroll: true });
+                              button.scrollIntoView({ block: "center" });
+                            } else
+                              scrollToPaperView();
+                          });
+                        }}
                       >
-                        Clear
+                        Back to{" "}
+                        {evidenceOrigin === "brief" ? "deep dive" : "answer"}
                       </button>
-                    )}
-                  </div>
-
-                  {sections.length > 0 && (
-                    <label className="mt-4 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-                      Jump to section
-                      <select aria-label="Jump to paper section" defaultValue="" onChange={event => { if (event.target.value) document.getElementById(event.target.value)?.scrollIntoView({ behavior: "smooth", block: "start" }); }} className="focus-ring max-w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200">
-                        <option value="" disabled>Select section</option>
-                        {sections.map((section, index) => <option key={index} value={`reader-section-${index}`}>{section.title}</option>)}
-                      </select>
-                    </label>
-                  )}
-                  <div className="mt-5 space-y-4">
-                    {sections.length > 0 ? (
-                      sections.map((section, index) => {
-                        const target = `section-${index}`;
-                        const active = highlightedTarget === target;
-                        return (
-                          <section
-                            id={`reader-section-${index}`}
-                            key={`${index}-${section.title}`}
-                            className={`scroll-mt-24 rounded-xl border p-4 transition-colors ${
-                              active
-                                ? "border-amber-500/30 bg-amber-500/15"
-                                : "border-zinc-800 bg-zinc-900/80"
-                            }`}
-                          >
-                            <div className="mb-3 flex items-center justify-between gap-3">
-                              <h3
-                                className="text-sm font-semibold text-zinc-200"
-                                style={{
-                                  paddingLeft: `${Math.min(section.level - 1, 3) * 8}px`,
-                                }}
-                              >
-                                {section.title}
-                              </h3>
-                              <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
-                                Section {String(index + 1).padStart(2, "0")}
-                              </span>
-                            </div>
-                            <div className="whitespace-pre-wrap text-[12px] leading-[1.9] text-zinc-400">
-                              {searchTerm ? <HighlightText text={section.content || "No parsed section text is available."} query={searchTerm} /> : <MarkdownContent>{section.content || "No parsed section text is available."}</MarkdownContent>}
-                            </div>
-                          </section>
-                        );
-                      })
-                    ) : paper.raw_text ? (
-                      <section
-                        id="reader-section-0"
-                        className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-4"
+                      <button
+                        type="button"
+                        onClick={dismissEvidenceNotice}
+                        aria-label="Dismiss evidence notice"
                       >
-                        <h3 className="mb-3 text-sm font-semibold text-zinc-200">
-                          Extracted full text
-                        </h3>
-                        <div className="whitespace-pre-wrap text-[12px] leading-[1.9] text-zinc-400">
-                          <HighlightText text={paper.raw_text} query={searchTerm} />
+                        <X size={15} />
+                      </button>
+                    </div>
+                  )}
+                  {readerMode === "pdf" ? (
+                    <div className="h-[76vh] min-h-[480px] overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
+                      <iframe
+                        title={`PDF preview for ${paper.title}`}
+                        src={paper.pdf_url || pdfUrl}
+                        className="h-full w-full border-0 bg-white"
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <section
+                        id="reader-abstract"
+                        data-reader-anchor
+                        tabIndex={-1}
+                      >
+                        <h2>
+                          <button
+                            type="button"
+                            aria-expanded={abstractOpen}
+                            aria-controls="paper-abstract"
+                            onClick={() => setAbstractOpen((open) => !open)}
+                          >
+                            Abstract <ChevronDown size={17} />
+                          </button>
+                        </h2>
+                        <div
+                          className="paper-prose"
+                          id="paper-abstract"
+                          hidden={!abstractOpen}
+                        >
+                          <HighlightedText
+                            text={paper.abstract}
+                            query={searchTerm}
+                          />
                         </div>
                       </section>
-                    ) : (
-                      <div className="rounded-xl border border-dashed border-zinc-800 p-6 text-center">
-                        <FileText size={18} className="mx-auto text-zinc-400" />
-                        <p className="mt-2 text-xs text-zinc-400">
-                          Parsed sections are not available yet.
-                        </p>
-                        <p className="mt-1 text-[10px] text-zinc-400">
-                          Prepare the PDF to extract its full text with Docling.
-                        </p>
+                      <div className="reader-sections">
+                        {sections.length > 0 ? (
+                          sections.map((section, index) => {
+                            const target = `section-${index}`;
+                            const active = highlightedTarget === target;
+                            return (
+                              <section
+                                id={`reader-section-${index}`}
+                                key={`${index}-${section.title}`}
+                                data-reader-anchor
+                                tabIndex={-1}
+                                data-highlighted={active}
+                              >
+                                <h2>
+                                  <InlineMathContent>
+                                    {section.title}
+                                  </InlineMathContent>
+                                </h2>
+                                <div className="paper-prose">
+                                  <MarkdownContent highlight={searchTerm}>
+                                    {section.content ||
+                                      "No parsed section text is available."}
+                                  </MarkdownContent>
+                                </div>
+                              </section>
+                            );
+                          })
+                        ) : paper.raw_text ? (
+                          <section
+                            id="reader-section-0"
+                            data-reader-anchor
+                            tabIndex={-1}
+                            data-highlighted={highlightedTarget === "section-0"}
+                          >
+                            <h2 className="mb-3 text-sm font-semibold text-zinc-200">
+                              Extracted full text
+                            </h2>
+                            <div className="paper-prose whitespace-pre-wrap">
+                              <HighlightedText
+                                text={paper.raw_text}
+                                query={searchTerm}
+                              />
+                            </div>
+                          </section>
+                        ) : (
+                          <div className="rounded-xl border border-dashed border-zinc-800 p-6 text-center">
+                            <FileText
+                              size={18}
+                              className="mx-auto text-zinc-400"
+                            />
+                            <p className="mt-2 text-xs text-zinc-400">
+                              Parsed sections are not available yet.
+                            </p>
+                            <p className="mt-1 text-[10px] text-zinc-400">
+                              Prepare the PDF to extract its full text with
+                              Docling.
+                            </p>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
 
-                  <details open={highlightedTarget?.startsWith("chunk-") || undefined} className="mt-6 border-t border-zinc-800 pt-4">
-                    <summary className="focus-ring cursor-pointer text-xs font-medium text-zinc-300">Source excerpts ({chunkHits.length})</summary>
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                      <div>
-                        <h2 className="text-sm font-medium text-zinc-200">
-                          Indexed chunks
-                        </h2>
-                        <p className="mt-1 text-[10px] text-zinc-400">
-                          Search hits for this paper, filtered by its arXiv ID
-                        </p>
-                      </div>
-                      <span className="rounded-full border border-zinc-800 px-2 py-1 font-mono text-[9px] text-zinc-400">
-                        {chunkHits.length} hits
-                      </span>
-                    </div>
-                    {chunksLoading ? (
-                      <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
-                        <ProgressList
-                          steps={[
-                            {
-                              label: "Searching the chunk index for this paper",
-                              state: "active",
-                            },
-                            {
-                              label: "Filtering hits to this arXiv ID",
-                              state: "pending",
-                            },
-                          ]}
-                        />
-                      </div>
-                    ) : chunksError ? (
-                      <ErrorBanner
-                        title="Indexed chunks could not be loaded"
-                        message={chunksError}
-                        onRetry={() => {
-                          if (paper) void loadChunks(paper);
-                        }}
-                        retryLabel="Retry chunk search"
-                      />
-                    ) : chunkHits.length > 0 ? (
-                      <div className="space-y-2">
-                        {chunkHits.map((hit, index) => {
-                          const target = `chunk-${index}`;
-                          const active = highlightedTarget === target;
-                          return (
-                            <article
-                              id={`reader-chunk-${index}`}
-                              key={hit.chunk_id ?? `${index}-${hit.section_name}`}
-                              className={`scroll-mt-24 rounded-lg border p-3 transition-colors ${
-                                active
-                                  ? "border-amber-500/30 bg-amber-500/15"
-                                  : "border-zinc-800 bg-zinc-950/60"
-                              }`}
-                            >
-                              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-mono text-[9px] uppercase tracking-wider text-cyan-300">
-                                  Retrieved hit {String(index + 1).padStart(2, "0")}
-                                </span>
-                                <span className="font-mono text-[9px] text-zinc-400">
-                                  {hit.section_name ?? "Section unavailable"}
-                                  {hit.chunk_id ? ` · ${hit.chunk_id}` : ""}
-                                </span>
-                              </div>
-                              <p className="whitespace-pre-wrap text-[11px] leading-[1.8] text-zinc-400">
-                                <HighlightText
-                                  text={hit.chunk_text ?? "Chunk text was not returned by search."}
-                                  query={searchTerm}
-                                />
-                              </p>
-                            </article>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="rounded-lg border border-dashed border-zinc-800 px-4 py-5 text-center text-[11px] text-zinc-400">
-                        No matching indexed chunk hits were returned for this paper.
-                        Prepare or re-index it to make full-text retrieval available.
-                      </div>
-                    )}
-                  </details>
-                </>
-              )}
-            </article>
-          )}
-        </section>
+                      <details
+                        id="reader-sources"
+                        data-reader-anchor
+                        tabIndex={-1}
+                      >
+                        <summary>Source excerpts ({chunkHits.length})</summary>
+                        {chunksLoading ? (
+                          <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
+                            <ProgressList
+                              steps={[
+                                {
+                                  label:
+                                    "Searching the chunk index for this paper",
+                                  state: "active",
+                                },
+                                {
+                                  label: "Filtering hits to this arXiv ID",
+                                  state: "pending",
+                                },
+                              ]}
+                            />
+                          </div>
+                        ) : chunksError ? (
+                          <ErrorBanner
+                            title="Indexed chunks could not be loaded"
+                            message={chunksError}
+                            onRetry={() => {
+                              if (paper) void loadChunks(paper);
+                            }}
+                            retryLabel="Retry chunk search"
+                          />
+                        ) : chunkHits.length > 0 ? (
+                          <div className="space-y-2">
+                            {chunkHits.map((hit, index) => {
+                              const target = `chunk-${index}`;
+                              const active = highlightedTarget === target;
+                              return (
+                                <article
+                                  id={`reader-chunk-${index}`}
+                                  tabIndex={-1}
+                                  key={
+                                    hit.chunk_id ??
+                                    `${index}-${hit.section_name}`
+                                  }
+                                  className={`scroll-mt-24 rounded-lg border p-3 transition-colors ${
+                                    active
+                                      ? "border-amber-500/30 bg-amber-500/15"
+                                      : "border-zinc-800 bg-zinc-950/60"
+                                  }`}
+                                >
+                                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-mono text-[9px] uppercase tracking-wider text-cyan-300">
+                                      Retrieved hit{" "}
+                                      {String(index + 1).padStart(2, "0")}
+                                    </span>
+                                    <span className="font-mono text-[9px] text-zinc-400">
+                                      {hit.section_name ??
+                                        "Section unavailable"}
+                                      {hit.chunk_id ? ` · ${hit.chunk_id}` : ""}
+                                    </span>
+                                  </div>
+                                  <p className="whitespace-pre-wrap text-[11px] leading-[1.8] text-zinc-400">
+                                    <HighlightedText
+                                      text={
+                                        hit.chunk_text ??
+                                        "Chunk text was not returned by search."
+                                      }
+                                      query={searchTerm}
+                                    />
+                                  </p>
+                                </article>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="rounded-lg border border-dashed border-zinc-800 px-4 py-5 text-center text-[11px] text-zinc-400">
+                            No matching indexed chunk hits were returned for
+                            this paper. Prepare or re-index it to make full-text
+                            retrieval available.
+                          </div>
+                        )}
+                      </details>
+                    </>
+                  )}
+                </article>
+              </section>
 
-        <section
-          hidden={!["chat", "brief", "related"].includes(workspaceTab)}
-          aria-label={workspaceTab === "chat" ? "Ask this paper" : workspaceTab === "brief" ? "Deep dive" : "Related papers"}
-          className="min-w-0 rounded-xl border border-zinc-800 bg-[var(--surface)]"
-        >
-          <header className="border-b border-zinc-800 px-5 py-4 sm:px-6">
-            <h2 className="text-base font-semibold text-zinc-100">{workspaceTab === "chat" ? "Ask this paper" : workspaceTab === "brief" ? "Deep dive" : "Related papers"}</h2>
-            <p className="mt-1 text-xs text-zinc-400">{workspaceTab === "chat" ? "Explore the findings. Follow citations back to the paper." : workspaceTab === "brief" ? "Contributions, methods, and limitations in one place." : "Explore related work from the indexed collection."}</p>
-          </header>
-          <div className="mx-auto w-full max-w-4xl px-5 py-5 sm:px-6">
-            {paperLoading && (
-              <div role="status" aria-label="Loading Deep Dive workspace">
-                <DeepDiveSkeleton />
-                <span className="sr-only">Loading research workspace...</span>
-              </div>
-            )}
-            {paperError && !paperLoading && (
-              <ErrorBanner
-                title="Paper unavailable"
-                message={paperError}
-                onRetry={() => void loadPaper()}
-                retryLabel="Reload paper"
-              />
-            )}
-            {paper && workspaceTab === "brief" && (
-              <div className="space-y-4">
-                {!brief && (
-                  <div className="rounded-xl border border-cyan-500/30 bg-gradient-to-br from-indigo-400/[0.075] to-emerald-400/[0.025] p-4">
-                    <div className="mb-2 flex items-center gap-2 text-xs font-medium text-zinc-100">
-                      <Sparkles size={14} className="text-indigo-200" />
-                      Evidence-grounded Deep Dive
-                    </div>
-                    <p className="mb-4 text-[11px] leading-relaxed text-zinc-400">
-                      Synthesize the paper&apos;s contributions, methods,
-                      limitations, and evidence gaps. Preparation and indexing
-                      run automatically when needed.
-                    </p>
+              <section
+                hidden={!["chat", "brief", "related"].includes(workspaceTab)}
+                aria-label={
+                  workspaceTab === "chat"
+                    ? "Ask this paper"
+                    : workspaceTab === "brief"
+                      ? "Deep dive"
+                      : "Related papers"
+                }
+                className={
+                  workspaceTab === "chat" ? "paper-chat" : "paper-panel"
+                }
+              >
+                <header className="border-b border-zinc-800 px-5 py-4 sm:px-6">
+                  {workspaceTab === "chat" && (
                     <button
                       type="button"
-                      onClick={() => void generateBrief()}
-                      disabled={pipelinePhase !== null}
-                      className="focus-ring inline-flex items-center gap-2 rounded-lg bg-indigo-300 px-3 py-2.5 text-[11px] font-semibold text-indigo-950 transition hover:bg-indigo-200 disabled:cursor-wait disabled:opacity-60"
+                      aria-label="Close Ask AI"
+                      className="float-right p-1"
+                      onClick={() => chooseView("reader")}
                     >
-                      {pipelinePhase ? (
-                        <Loader2 size={13} className="animate-spin" />
-                      ) : (
-                        <Sparkles size={13} />
-                      )}
-                      {pipelinePhase === "preparing"
-                        ? "Prepare & index paper..."
-                        : pipelinePhase === "synthesizing"
-                          ? "Synthesizing brief..."
-                          : pipelineState === "ready"
-                            ? "Generate Deep Dive"
-                            : "Prepare & Generate Deep Dive"}
+                      <X size={16} />
                     </button>
-                  </div>
-                )}
-
-                {(pipelinePhase || preparationError || briefError) && (
-                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                      <h3 className="text-[11px] font-medium text-zinc-300">
-                        {pipelinePhase === "synthesizing"
-                          ? "Building your evidence brief"
-                          : pipelinePhase === "preparing"
-                            ? "Preparing the paper"
-                            : "Research workflow"}
-                      </h3>
-                      <span className="font-mono text-[9px] text-zinc-400">
-                        {brief?.cached ? "CACHED" : "LIVE"}
+                  )}
+                  <h2 className="text-base font-semibold text-zinc-100">
+                    {workspaceTab === "chat"
+                      ? "Ask this paper"
+                      : workspaceTab === "brief"
+                        ? "Deep dive"
+                        : "Related papers"}
+                  </h2>
+                  <p className="mt-1 text-xs text-zinc-400">
+                    {workspaceTab === "chat"
+                      ? "Explore the findings. Follow citations back to the paper."
+                      : workspaceTab === "brief"
+                        ? "Contributions, methods, and limitations in one place."
+                        : "Explore related work from the indexed collection."}
+                  </p>
+                </header>
+                <div className="mx-auto w-full max-w-4xl px-5 py-5 sm:px-6">
+                  {paperLoading && (
+                    <div role="status" aria-label="Loading Deep Dive workspace">
+                      <DeepDiveSkeleton />
+                      <span className="sr-only">
+                        Loading research workspace...
                       </span>
                     </div>
+                  )}
+
+                  {paper && workspaceTab === "brief" && (
+                    <div className="space-y-4">
+                      {!brief && (
+                        <div className="rounded-xl border border-cyan-500/30 bg-gradient-to-br from-indigo-400/[0.075] to-emerald-400/[0.025] p-4">
+                          <div className="mb-2 flex items-center gap-2 text-xs font-medium text-zinc-100">
+                            <Sparkles size={14} className="text-indigo-200" />
+                            Evidence-grounded Deep Dive
+                          </div>
+                          <p className="mb-4 text-[11px] leading-relaxed text-zinc-400">
+                            Synthesize the paper&apos;s contributions, methods,
+                            limitations, and evidence gaps. Preparation and
+                            indexing run automatically when needed.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void generateBrief()}
+                            disabled={pipelinePhase !== null}
+                            className="focus-ring inline-flex items-center gap-2 rounded-lg bg-indigo-300 px-3 py-2.5 text-[11px] font-semibold text-indigo-950 transition hover:bg-indigo-200 disabled:cursor-wait disabled:opacity-60"
+                          >
+                            {pipelinePhase ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <Sparkles size={13} />
+                            )}
+                            {pipelinePhase === "preparing"
+                              ? "Prepare & index paper..."
+                              : pipelinePhase === "synthesizing"
+                                ? "Synthesizing brief..."
+                                : pipelineState === "ready"
+                                  ? "Generate Deep Dive"
+                                  : "Prepare & Generate Deep Dive"}
+                          </button>
+                        </div>
+                      )}
+
+                      {(pipelinePhase || preparationError || briefError) && (
+                        <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
+                          <div className="mb-3 flex items-center justify-between gap-3">
+                            <h3 className="text-[11px] font-medium text-zinc-300">
+                              {pipelinePhase === "synthesizing"
+                                ? "Building your evidence brief"
+                                : pipelinePhase === "preparing"
+                                  ? "Preparing the paper"
+                                  : "Research workflow"}
+                            </h3>
+                            <span className="font-mono text-[9px] text-zinc-400">
+                              {brief?.cached ? "CACHED" : "LIVE"}
+                            </span>
+                          </div>
+                          <ProgressList steps={preparationSteps} />
+                        </div>
+                      )}
+
+                      {preparationError && (
+                        <ErrorBanner
+                          title="Could not prepare paper"
+                          message={preparationError}
+                          onRetry={() => void generateBrief()}
+                          retryLabel="Retry prepare & generate"
+                        />
+                      )}
+                      {briefError && (
+                        <ErrorBanner
+                          title="Deep Dive generation failed"
+                          message={briefError}
+                          onRetry={() => void generateBrief()}
+                          retryLabel="Retry Deep Dive"
+                        />
+                      )}
+
+                      {brief && (
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-3 py-2.5">
+                            <div className="flex items-center gap-2 text-[10px] text-emerald-300">
+                              <CheckCircle2 size={13} />
+                              {brief.cached
+                                ? "Compatible cached brief"
+                                : "Brief generated"}
+                            </div>
+                            <span className="font-mono text-[9px] text-zinc-400">
+                              {brief.chunks_used} evidence chunks
+                            </span>
+                          </div>
+
+                          <section className="rounded-xl border border-cyan-500/30 bg-gradient-to-br from-indigo-300/[0.075] to-transparent p-4">
+                            <div className="mb-2 font-mono text-[9px] uppercase tracking-[0.14em] text-cyan-300">
+                              Executive Summary
+                            </div>
+                            <MarkdownContent className="text-[12px] leading-relaxed">
+                              {brief.brief.executive_summary}
+                            </MarkdownContent>
+                          </section>
+
+                          <StudioCard
+                            title="Key Contributions"
+                            accent="emerald"
+                          >
+                            <ul className="space-y-2">
+                              {brief.brief.key_contributions.map(
+                                (item, index) => (
+                                  <li
+                                    key={`${index}-${item}`}
+                                    className="flex gap-2.5 text-[11px] leading-relaxed text-zinc-300"
+                                  >
+                                    <span className="mt-0.5 font-mono text-[9px] text-emerald-300">
+                                      {String(index + 1).padStart(2, "0")}
+                                    </span>
+                                    <MarkdownContent>{item}</MarkdownContent>
+                                  </li>
+                                ),
+                              )}
+                            </ul>
+                          </StudioCard>
+
+                          <StudioCard title="Methodology">
+                            <MarkdownContent>
+                              {brief.brief.methodology}
+                            </MarkdownContent>
+                          </StudioCard>
+
+                          <StudioCard title="Experimental Results">
+                            <MarkdownContent>
+                              {brief.brief.experimental_results}
+                            </MarkdownContent>
+                          </StudioCard>
+
+                          <StudioCard title="Limitations" accent="amber">
+                            <div className="space-y-3">
+                              <div>
+                                <div className="mb-1.5 text-[9px] uppercase tracking-wider text-zinc-400">
+                                  Author-stated
+                                </div>
+                                <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400 marker:text-amber-300">
+                                  {brief.brief.author_stated_limitations.map(
+                                    (item, index) => (
+                                      <li key={`${index}-${item}`}>{item}</li>
+                                    ),
+                                  )}
+                                </ul>
+                              </div>
+                              <div>
+                                <div className="mb-1.5 text-[9px] uppercase tracking-wider text-zinc-400">
+                                  System-inferred caveats
+                                </div>
+                                <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400 marker:text-amber-300">
+                                  {brief.brief.system_inferred_caveats.map(
+                                    (item, index) => (
+                                      <li key={`${index}-${item}`}>{item}</li>
+                                    ),
+                                  )}
+                                </ul>
+                              </div>
+                            </div>
+                          </StudioCard>
+
+                          <div className="rounded-xl border border-amber-500/30 bg-gradient-to-br from-amber-300/[0.075] to-emerald-300/[0.025] p-4">
+                            <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-amber-300">
+                              <AlertCircle size={13} /> Information Gaps
+                            </div>
+                            <ul className="list-disc space-y-1.5 pl-4 text-[11px] leading-relaxed text-zinc-300 marker:text-amber-300">
+                              {brief.brief.information_gaps.map(
+                                (item, index) => (
+                                  <li key={`${index}-${item}`}>{item}</li>
+                                ),
+                              )}
+                            </ul>
+                          </div>
+
+                          <StudioCard title="Practical Engineering Takeaways">
+                            <div className="space-y-2">
+                              {brief.brief.practical_engineering_takeaways.map(
+                                (item, index) => (
+                                  <div
+                                    key={`${index}-${item.takeaway}`}
+                                    className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3"
+                                  >
+                                    <MarkdownContent>
+                                      {item.takeaway}
+                                    </MarkdownContent>
+                                    <span className="mt-2 inline-block font-mono text-[8px] uppercase tracking-wider text-zinc-400">
+                                      {item.basis.replaceAll("_", " ")}
+                                    </span>
+                                  </div>
+                                ),
+                              )}
+                            </div>
+                          </StudioCard>
+
+                          <StudioCard title="Evidence Snippets" accent="indigo">
+                            <p className="mb-3 text-[10px] leading-relaxed text-zinc-400">
+                              Select an excerpt to locate its chunk or parsed
+                              section in the reader.
+                            </p>
+                            <div className="space-y-2">
+                              {brief.brief.evidence_references.map(
+                                (reference, index) => (
+                                  <button
+                                    key={reference.chunk_id}
+                                    id={`brief-evidence-${index}`}
+                                    type="button"
+                                    onClick={(event) =>
+                                      focusEvidence(event.currentTarget.id, {
+                                        chunk_id: reference.chunk_id,
+                                        section_name: reference.section_name,
+                                        excerpt: reference.excerpt,
+                                      })
+                                    }
+                                    className="focus-ring w-full rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-left transition hover:border-cyan-500/30 hover:bg-cyan-500/15"
+                                  >
+                                    <span className="mb-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[9px] text-cyan-300">
+                                      <span className="rounded border border-cyan-500/30 px-1.5 py-0.5">
+                                        {reference.section_name ??
+                                          "Paper evidence"}
+                                      </span>
+                                      <span>{reference.chunk_id}</span>
+                                    </span>
+                                    <span className="block text-[10px] leading-relaxed text-zinc-400">
+                                      “{reference.excerpt}”
+                                    </span>
+                                  </button>
+                                ),
+                              )}
+                            </div>
+                          </StudioCard>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {paper && workspaceTab === "chat" && !user && (
+                    <div className="chat-welcome">
+                      <Sparkles size={24} />
+                      <p className="text-sm text-zinc-200">
+                        Sign in to ask this paper a question.
+                      </p>
+                      <p className="mt-2 text-xs text-zinc-400">
+                        The paper, results, equations, and reader remain public.
+                      </p>
+                      <SignInButton mode="modal">
+                        <button
+                          type="button"
+                          className="focus-ring mt-4 rounded-md border border-cyan-500/30 bg-cyan-500/15 px-4 py-2 text-xs text-cyan-300"
+                        >
+                          Sign in to Ask AI
+                        </button>
+                      </SignInButton>
+                    </div>
+                  )}
+                  {paper && workspaceTab === "chat" && user && (
+                    <div className="chat-thread">
+                      <div className="mb-4 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-[10px] leading-relaxed text-zinc-400">
+                        Answers use passages from arXiv paper{" "}
+                        <span className="font-mono text-zinc-300">
+                          {arxivId}
+                        </span>
+                        .
+                      </div>
+                      {askTurns.length === 0 && (
+                        <div className="mb-5 grid gap-2">
+                          <div className="text-[10px] font-mono uppercase tracking-[0.13em] text-zinc-400">
+                            Start with a question
+                          </div>
+                          {[
+                            "What problem does this solve and what are the key results?",
+                            "What datasets, baselines, and metrics were evaluated?",
+                            "What limitations or failure modes do the authors note?",
+                          ].map((prompt) => (
+                            <button
+                              type="button"
+                              key={prompt}
+                              onClick={() => void submitQuestion(prompt)}
+                              disabled={askLoading}
+                              className="focus-ring w-full rounded-lg border border-zinc-800 bg-zinc-950/60 p-2.5 text-left text-[10px] leading-relaxed text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-300 disabled:opacity-50"
+                            >
+                              {prompt}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="chat-turns space-y-4">
+                        {askTurns.map((turn) => (
+                          <article key={turn.id} className="space-y-3">
+                            <div className="ml-auto max-w-[92%] rounded-xl rounded-tr-sm border border-zinc-700/70 bg-zinc-800/60 px-3 py-2.5 text-[11px] leading-relaxed text-zinc-200">
+                              {turn.question}
+                            </div>
+                            {turn.error && (
+                              <ErrorBanner
+                                title="Paper question failed"
+                                message={turn.error}
+                                onRetry={() =>
+                                  void retryQuestion(turn.id, turn.question)
+                                }
+                                retryLabel="Retry question"
+                              />
+                            )}
+                            {turn.response && (
+                              <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
+                                <div className="mb-2 flex justify-end">
+                                  <CopyButton
+                                    text={turn.response.answer}
+                                    label="Copy answer"
+                                    className="p-1.5 text-[10px]"
+                                  />
+                                </div>
+                                <MarkdownContent className="text-[11px]">
+                                  {turn.response.answer}
+                                </MarkdownContent>
+                                {turn.response.evidence.length > 0 && (
+                                  <div className="mt-4 border-t border-zinc-800 pt-3">
+                                    <div className="mb-2 text-[9px] font-mono uppercase tracking-wider text-zinc-400">
+                                      Evidence · {turn.response.chunks_used}{" "}
+                                      chunks
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {turn.response.evidence.map(
+                                        (item, index) => (
+                                          <button
+                                            type="button"
+                                            key={
+                                              item.chunk_id ??
+                                              `${index}-${item.excerpt}`
+                                            }
+                                            id={`answer-${turn.id}-evidence-${index}`}
+                                            onClick={(event) =>
+                                              focusEvidence(
+                                                event.currentTarget.id,
+                                                {
+                                                  chunk_id: item.chunk_id,
+                                                  chunk_index: item.chunk_index,
+                                                  section_title:
+                                                    item.section_title,
+                                                  excerpt: item.excerpt,
+                                                },
+                                              )
+                                            }
+                                            title={item.excerpt}
+                                            className="focus-ring inline-flex items-center gap-1 rounded-md border border-cyan-500/30 bg-cyan-500/15 px-2 py-1 font-mono text-[9px] text-cyan-300 hover:border-cyan-500/30"
+                                          >
+                                            <FileText size={10} />
+                                            {item.chunk_index !== null &&
+                                            item.chunk_index !== undefined
+                                              ? `Chunk ${String(item.chunk_index).padStart(2, "0")}`
+                                              : (item.chunk_id ??
+                                                `Evidence ${index + 1}`)}
+                                            {item.section_title
+                                              ? ` · ${item.section_title}`
+                                              : ""}
+                                          </button>
+                                        ),
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </article>
+                        ))}
+                        {askLoading && (
+                          <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
+                            <ProgressList
+                              steps={[
+                                {
+                                  label: "Retrieving chunks from this paper",
+                                  state: "active",
+                                },
+                                {
+                                  label: "Drafting an evidence-grounded answer",
+                                  state: "pending",
+                                },
+                              ]}
+                            />
+                          </div>
+                        )}
+                        <div ref={askEndRef} />
+                      </div>
+
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void submitQuestion();
+                        }}
+                        className="mt-3 flex items-end gap-2 rounded-xl border border-zinc-800 bg-[var(--surface-raised)] p-2 transition focus-within:border-zinc-700"
+                      >
+                        <label htmlFor="paper-question" className="sr-only">
+                          Ask this paper
+                        </label>
+                        <textarea
+                          id="paper-question"
+                          rows={1}
+                          value={askInput}
+                          onChange={(event) => setAskInput(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" && !event.shiftKey) {
+                              event.preventDefault();
+                              void submitQuestion();
+                            }
+                          }}
+                          disabled={askLoading}
+                          placeholder="Ask a question about this paper..."
+                          className="max-h-28 min-h-8 flex-1 resize-y bg-transparent px-2 py-1.5 text-[11px] leading-relaxed text-zinc-200 outline-none placeholder:text-zinc-400 disabled:opacity-50"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!askInput.trim() || askLoading}
+                          aria-label="Submit paper question"
+                          className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-300 text-indigo-950 hover:bg-indigo-200 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-400"
+                        >
+                          {askLoading ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <ArrowUpRight size={14} />
+                          )}
+                        </button>
+                      </form>
+                    </div>
+                  )}
+
+                  {paper && workspaceTab === "related" && (
+                    <div>
+                      <div className="mb-4 rounded-xl border border-cyan-500/30 bg-cyan-500/15 p-3.5">
+                        <div className="mb-1 flex items-center gap-2 text-[11px] font-medium text-zinc-200">
+                          <Search size={13} className="text-indigo-200" />
+                          Related across the corpus
+                        </div>
+                        <p className="text-[10px] leading-relaxed text-zinc-400">
+                          Hybrid search uses this paper&apos;s title and
+                          abstract to find semantically similar indexed papers.
+                        </p>
+                      </div>
+                      {relatedLoading ? (
+                        <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
+                          <ProgressList
+                            steps={[
+                              {
+                                label: "Embedding title and abstract query",
+                                state: "active",
+                              },
+                              {
+                                label: "Searching the indexed paper corpus",
+                                state: "pending",
+                              },
+                              {
+                                label: "Filtering current paper from matches",
+                                state: "pending",
+                              },
+                            ]}
+                          />
+                        </div>
+                      ) : relatedError ? (
+                        <ErrorBanner
+                          title="Related papers could not be loaded"
+                          message={relatedError}
+                          onRetry={() => {
+                            if (paper) void loadRelated(paper);
+                          }}
+                          retryLabel="Retry related search"
+                        />
+                      ) : relatedHits.length > 0 ? (
+                        <div className="space-y-3">
+                          {relatedHits.map((hit, index) => (
+                            <PaperCard
+                              key={hit.arxiv_id}
+                              index={index}
+                              paper={{
+                                arxiv_id: hit.arxiv_id,
+                                title: hit.title,
+                                abstract:
+                                  hit.abstract ?? hit.chunk_text ?? undefined,
+                                authors: hit.authors ?? undefined,
+                                published_date: hit.published_date ?? undefined,
+                                pdf_url: hit.pdf_url,
+                                score: hit.score,
+                              }}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center">
+                          <Search size={17} className="mx-auto text-zinc-400" />
+                          <p className="mt-2 text-xs text-zinc-400">
+                            No related corpus papers were returned.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (paper) void loadRelated(paper);
+                            }}
+                            className="mt-2 text-[10px] text-cyan-300 hover:text-cyan-300"
+                          >
+                            Retry search
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {pipelinePhase === "preparing" && (
+                  <div className="border-t border-zinc-800 bg-zinc-950/60 px-5 py-3 sm:px-6">
                     <ProgressList steps={preparationSteps} />
                   </div>
                 )}
-
-                {preparationError && (
-                  <ErrorBanner
-                    title="Could not prepare paper"
-                    message={preparationError}
-                    onRetry={() => void generateBrief()}
-                    retryLabel="Retry prepare & generate"
-                  />
-                )}
-                {briefError && (
-                  <ErrorBanner
-                    title="Deep Dive generation failed"
-                    message={briefError}
-                    onRetry={() => void generateBrief()}
-                    retryLabel="Retry Deep Dive"
-                  />
-                )}
-
-                {brief && (
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-3 py-2.5">
-                      <div className="flex items-center gap-2 text-[10px] text-emerald-300">
-                        <CheckCircle2 size={13} />
-                        {brief.cached ? "Compatible cached brief" : "Brief generated"}
-                      </div>
-                      <span className="font-mono text-[9px] text-zinc-400">
-                        {brief.chunks_used} evidence chunks
-                      </span>
-                    </div>
-
-                    <section className="rounded-xl border border-cyan-500/30 bg-gradient-to-br from-indigo-300/[0.075] to-transparent p-4">
-                      <div className="mb-2 font-mono text-[9px] uppercase tracking-[0.14em] text-cyan-300">
-                        Executive Summary
-                      </div>
-                      <MarkdownContent className="text-[12px] leading-relaxed">
-                        {brief.brief.executive_summary}
-                      </MarkdownContent>
-                    </section>
-
-                    <StudioCard title="Key Contributions" accent="emerald">
-                      <ul className="space-y-2">
-                        {brief.brief.key_contributions.map((item, index) => (
-                          <li
-                            key={`${index}-${item}`}
-                            className="flex gap-2.5 text-[11px] leading-relaxed text-zinc-300"
-                          >
-                            <span className="mt-0.5 font-mono text-[9px] text-emerald-300">
-                              {String(index + 1).padStart(2, "0")}
-                            </span>
-                            <MarkdownContent>{item}</MarkdownContent>
-                          </li>
-                        ))}
-                      </ul>
-                    </StudioCard>
-
-                    <StudioCard title="Methodology">
-                      <MarkdownContent>{brief.brief.methodology}</MarkdownContent>
-                    </StudioCard>
-
-                    <StudioCard title="Experimental Results">
-                      <MarkdownContent>
-                        {brief.brief.experimental_results}
-                      </MarkdownContent>
-                    </StudioCard>
-
-                    <StudioCard title="Limitations" accent="amber">
-                      <div className="space-y-3">
-                        <div>
-                          <div className="mb-1.5 text-[9px] uppercase tracking-wider text-zinc-400">
-                            Author-stated
-                          </div>
-                          <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400 marker:text-amber-300">
-                            {brief.brief.author_stated_limitations.map((item, index) => (
-                              <li key={`${index}-${item}`}>{item}</li>
-                            ))}
-                          </ul>
-                        </div>
-                        <div>
-                          <div className="mb-1.5 text-[9px] uppercase tracking-wider text-zinc-400">
-                            System-inferred caveats
-                          </div>
-                          <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400 marker:text-amber-300">
-                            {brief.brief.system_inferred_caveats.map((item, index) => (
-                              <li key={`${index}-${item}`}>{item}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-                    </StudioCard>
-
-                    <div className="rounded-xl border border-amber-500/30 bg-gradient-to-br from-amber-300/[0.075] to-emerald-300/[0.025] p-4">
-                      <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-amber-300">
-                        <AlertCircle size={13} /> Information Gaps
-                      </div>
-                      <ul className="list-disc space-y-1.5 pl-4 text-[11px] leading-relaxed text-zinc-300 marker:text-amber-300">
-                        {brief.brief.information_gaps.map((item, index) => (
-                          <li key={`${index}-${item}`}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <StudioCard title="Practical Engineering Takeaways">
-                      <div className="space-y-2">
-                        {brief.brief.practical_engineering_takeaways.map(
-                          (item, index) => (
-                            <div
-                              key={`${index}-${item.takeaway}`}
-                              className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3"
-                            >
-                              <MarkdownContent>{item.takeaway}</MarkdownContent>
-                              <span className="mt-2 inline-block font-mono text-[8px] uppercase tracking-wider text-zinc-400">
-                                {item.basis.replaceAll("_", " ")}
-                              </span>
-                            </div>
-                          ),
-                        )}
-                      </div>
-                    </StudioCard>
-
-                    <StudioCard title="Evidence Snippets" accent="indigo">
-                      <p className="mb-3 text-[10px] leading-relaxed text-zinc-400">
-                        Select an excerpt to locate its chunk or parsed section in the reader.
-                      </p>
-                      <div className="space-y-2">
-                        {brief.brief.evidence_references.map((reference) => (
-                          <button
-                            key={reference.chunk_id}
-                            type="button"
-                            onClick={() =>
-                              focusEvidence({
-                                chunk_id: reference.chunk_id,
-                                section_name: reference.section_name,
-                                excerpt: reference.excerpt,
-                              })
-                            }
-                            className="focus-ring w-full rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-left transition hover:border-cyan-500/30 hover:bg-cyan-500/15"
-                          >
-                            <span className="mb-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[9px] text-cyan-300">
-                              <span className="rounded border border-cyan-500/30 px-1.5 py-0.5">
-                                {reference.section_name ?? "Paper evidence"}
-                              </span>
-                              <span>{reference.chunk_id}</span>
-                            </span>
-                            <span className="block text-[10px] leading-relaxed text-zinc-400">
-                              “{reference.excerpt}”
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </StudioCard>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {paper && workspaceTab === "chat" && !user && (
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-6 text-center">
-                <p className="text-sm text-zinc-200">Sign in to ask this paper a question.</p>
-                <p className="mt-2 text-xs text-zinc-400">The paper, results, equations, and reader remain public.</p>
-                <SignInButton mode="modal"><button type="button" className="focus-ring mt-4 rounded-md border border-cyan-500/30 bg-cyan-500/15 px-4 py-2 text-xs text-cyan-300">Sign in to Ask AI</button></SignInButton>
-              </div>
-            )}
-            {paper && workspaceTab === "chat" && user && (
-              <div className="flex flex-col">
-                <div className="mb-4 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-[10px] leading-relaxed text-zinc-400">
-                  Answers are grounded only in retrieved chunks from{" "}
-                  <span className="font-mono text-zinc-300">{arxivId}</span>.
-                </div>
-                {askTurns.length === 0 && (
-                  <div className="mb-5 grid gap-2 sm:grid-cols-3">
-                    <div className="text-[10px] font-mono uppercase tracking-[0.13em] text-zinc-400 sm:col-span-3">
-                      Start with a question
-                    </div>
-                    {[
-                      "What problem does this solve and what are the key results?",
-                      "What datasets, baselines, and metrics were evaluated?",
-                      "What limitations or failure modes do the authors note?",
-                    ].map((prompt) => (
-                      <button
-                        type="button"
-                        key={prompt}
-                        onClick={() => void submitQuestion(prompt)}
-                        disabled={askLoading}
-                        className="focus-ring w-full rounded-lg border border-zinc-800 bg-zinc-950/60 p-2.5 text-left text-[10px] leading-relaxed text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-300 disabled:opacity-50"
-                      >
-                        {prompt}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div className="space-y-4">
-                  {askTurns.map((turn) => (
-                    <article key={turn.id} className="space-y-3">
-                      <div className="ml-auto max-w-[92%] rounded-xl rounded-tr-sm border border-zinc-700/70 bg-zinc-800/60 px-3 py-2.5 text-[11px] leading-relaxed text-zinc-200">
-                        {turn.question}
-                      </div>
-                      {turn.error && (
-                        <ErrorBanner
-                          title="Paper question failed"
-                          message={turn.error}
-                          onRetry={() => void retryQuestion(turn.id, turn.question)}
-                          retryLabel="Retry question"
-                        />
-                      )}
-                      {turn.response && (
-                        <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
-                          <div className="mb-2 flex justify-end">
-                            <CopyButton
-                              text={turn.response.answer}
-                              label="Copy answer"
-                              className="p-1.5 text-[10px]"
-                            />
-                          </div>
-                          <MarkdownContent className="text-[11px]">
-                            {turn.response.answer}
-                          </MarkdownContent>
-                          {turn.response.evidence.length > 0 && (
-                            <div className="mt-4 border-t border-zinc-800 pt-3">
-                              <div className="mb-2 text-[9px] font-mono uppercase tracking-wider text-zinc-400">
-                                Evidence · {turn.response.chunks_used} chunks
-                              </div>
-                              <div className="flex flex-wrap gap-1.5">
-                                {turn.response.evidence.map((item, index) => (
-                                  <button
-                                    type="button"
-                                    key={item.chunk_id ?? `${index}-${item.excerpt}`}
-                                    onClick={() =>
-                                      focusEvidence({
-                                        chunk_id: item.chunk_id,
-                                        chunk_index: item.chunk_index,
-                                        section_title: item.section_title,
-                                        excerpt: item.excerpt,
-                                      })
-                                    }
-                                    title={item.excerpt}
-                                    className="focus-ring inline-flex items-center gap-1 rounded-md border border-cyan-500/30 bg-cyan-500/15 px-2 py-1 font-mono text-[9px] text-cyan-300 hover:border-cyan-500/30"
-                                  >
-                                    <FileText size={10} />
-                                    {item.chunk_index !== null &&
-                                    item.chunk_index !== undefined
-                                      ? `Chunk ${String(item.chunk_index).padStart(2, "0")}`
-                                      : item.chunk_id ?? `Evidence ${index + 1}`}
-                                    {item.section_title
-                                      ? ` · ${item.section_title}`
-                                      : ""}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                          <div className="mt-3 flex items-center justify-between border-t border-zinc-800 pt-2.5">
-                            <span className="text-[9px] text-zinc-400">
-                              Feedback unavailable: this response has no trace ID.
-                            </span>
-                            <div className="flex gap-1">
-                              <button
-                                type="button"
-                                disabled
-                                aria-label="Helpful answer feedback unavailable"
-                                title="This API response does not include a trace_id."
-                                className="rounded p-1 text-zinc-400"
-                              >
-                                <ThumbsUp size={12} />
-                              </button>
-                              <button
-                                type="button"
-                                disabled
-                                aria-label="Not helpful feedback unavailable"
-                                title="This API response does not include a trace_id."
-                                className="rounded p-1 text-zinc-400"
-                              >
-                                <ThumbsDown size={12} />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </article>
-                  ))}
-                  {askLoading && (
-                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
-                      <ProgressList
-                        steps={[
-                          {
-                            label: "Retrieving chunks from this paper",
-                            state: "active",
-                          },
-                          {
-                            label: "Drafting an evidence-grounded answer",
-                            state: "pending",
-                          },
-                        ]}
-                      />
-                    </div>
-                  )}
-                  <div ref={askEndRef} />
-                </div>
-
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void submitQuestion();
-                  }}
-                  className="mt-3 flex items-end gap-2 rounded-xl border border-zinc-800 bg-[var(--surface-raised)] p-2 transition focus-within:border-zinc-700"
-                >
-                  <label htmlFor="paper-question" className="sr-only">
-                    Ask this paper
-                  </label>
-                  <textarea
-                    id="paper-question"
-                    rows={1}
-                    value={askInput}
-                    onChange={(event) => setAskInput(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && !event.shiftKey) {
-                        event.preventDefault();
-                        void submitQuestion();
-                      }
-                    }}
-                    disabled={askLoading}
-                    placeholder="Ask a question about this paper..."
-                    className="max-h-28 min-h-8 flex-1 resize-y bg-transparent px-2 py-1.5 text-[11px] leading-relaxed text-zinc-200 outline-none placeholder:text-zinc-400 disabled:opacity-50"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!askInput.trim() || askLoading}
-                    aria-label="Submit paper question"
-                    className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-300 text-indigo-950 hover:bg-indigo-200 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-400"
-                  >
-                    {askLoading ? (
-                      <Loader2 size={13} className="animate-spin" />
-                    ) : (
-                      <ArrowUpRight size={14} />
-                    )}
-                  </button>
-                </form>
-              </div>
-            )}
-
-            {paper && workspaceTab === "related" && (
-              <div>
-                <div className="mb-4 rounded-xl border border-cyan-500/30 bg-cyan-500/15 p-3.5">
-                  <div className="mb-1 flex items-center gap-2 text-[11px] font-medium text-zinc-200">
-                    <Search size={13} className="text-indigo-200" />
-                    Related across the corpus
-                  </div>
-                  <p className="text-[10px] leading-relaxed text-zinc-400">
-                    Hybrid search uses this paper&apos;s title and abstract to find
-                    semantically similar indexed papers.
-                  </p>
-                </div>
-                {relatedLoading ? (
-                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
-                    <ProgressList
-                      steps={[
-                        {
-                          label: "Embedding title and abstract query",
-                          state: "active",
-                        },
-                        {
-                          label: "Searching the indexed paper corpus",
-                          state: "pending",
-                        },
-                        {
-                          label: "Filtering current paper from matches",
-                          state: "pending",
-                        },
-                      ]}
-                    />
-                  </div>
-                ) : relatedError ? (
-                  <ErrorBanner
-                    title="Related papers could not be loaded"
-                    message={relatedError}
-                    onRetry={() => {
-                      if (paper) void loadRelated(paper);
-                    }}
-                    retryLabel="Retry related search"
-                  />
-                ) : relatedHits.length > 0 ? (
-                  <div className="space-y-3">
-                    {relatedHits.map((hit, index) => (
-                      <PaperCard
-                        key={hit.arxiv_id}
-                        index={index}
-                        paper={{
-                          arxiv_id: hit.arxiv_id,
-                          title: hit.title,
-                          abstract: hit.abstract ?? hit.chunk_text ?? undefined,
-                          authors: hit.authors ?? undefined,
-                          published_date: hit.published_date ?? undefined,
-                          pdf_url: hit.pdf_url,
-                          score: hit.score,
-                        }}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center">
-                    <Search size={17} className="mx-auto text-zinc-400" />
-                    <p className="mt-2 text-xs text-zinc-400">
-                      No related corpus papers were returned.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (paper) void loadRelated(paper);
-                      }}
-                      className="mt-2 text-[10px] text-cyan-300 hover:text-cyan-300"
-                    >
-                      Retry search
-                    </button>
-                  </div>
-                )}
-
-              </div>
-            )}
-
-          </div>
-
-          {pipelinePhase === "preparing" && (
-            <div className="border-t border-zinc-800 bg-zinc-950/60 px-5 py-3 sm:px-6">
-              <ProgressList steps={preparationSteps} />
+              </section>
             </div>
-          )}
-        </section>
-      </div>
           </div>
         </div>
       )}
@@ -1802,7 +1926,9 @@ function StudioCard({
       >
         {title}
       </h3>
-      <div className="text-[11px] leading-relaxed text-zinc-400">{children}</div>
+      <div className="text-[11px] leading-relaxed text-zinc-400">
+        {children}
+      </div>
     </section>
   );
 }
@@ -1831,11 +1957,14 @@ function InsightsFallback({
         {generating
           ? "Generating paper insights..."
           : notFound
-            ? "Paper insights are not cached yet."
+            ? "No summary yet."
             : "Paper insights could not be loaded."}
       </p>
       {error && (
-        <p role="alert" className="mx-auto mt-1 max-w-md text-[10px] text-rose-300">
+        <p
+          role="alert"
+          className="mx-auto mt-1 max-w-md text-[10px] text-rose-300"
+        >
           {error}
         </p>
       )}
@@ -1849,7 +1978,7 @@ function InsightsFallback({
         {generating
           ? "Generating..."
           : notFound || !error
-            ? "Generate Paper Insights"
+            ? "Generate summary"
             : "Retry loading insights"}
       </button>
     </div>

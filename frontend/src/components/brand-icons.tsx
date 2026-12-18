@@ -3,7 +3,14 @@ import type { SVGProps } from "react";
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 const icon = (size: number | undefined) => ({ width: size ?? 16, height: size ?? 16, fill: "none", viewBox: "0 0 24 24", "aria-hidden": true });
 
-export function CuratorMark({ size, ...props }: IconProps) { return <svg {...icon(size)} {...props}><rect x="3" y="13" width="3" height="8" rx="1" fill="currentColor"/><rect x="10.5" y="8" width="3" height="13" rx="1" fill="currentColor"/><rect x="18" y="3" width="3" height="18" rx="1" fill="currentColor"/><path d="M3 5.5h7.5M3 9h15" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity=".5"/></svg>; }
+export function CuratorMark({ size, ...props }: IconProps) {
+  return (
+    <svg {...icon(size)} viewBox="0 0 32 32" {...props}>
+      <path d="M2 6.5C6.8 6.5 11 7.8 15 11.2V28c-3.6-3.1-8.1-4.8-13-4.8zM30 6.5c-4.8 0-9 1.3-13 4.7V28c3.6-3.1 8.1-4.8 13-4.8z" fill="currentColor"/>
+      <path d="M7 2.4c3 .4 6.4 1.7 9 4.1 2.6-2.4 6-3.7 9-4.1v2.2c-3.2.8-6.2 2.2-9 4.6-2.8-2.4-5.8-3.8-9-4.6z" fill="currentColor"/>
+    </svg>
+  );
+}
 export function GitHubIcon({ size, ...props }: IconProps) { return <svg {...icon(size)} {...props}><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.1-1.47-1.1-1.47-.91-.62.07-.61.07-.61 1 .07 1.54 1.04 1.54 1.04.9 1.54 2.35 1.1 2.92.84.1-.65.35-1.1.64-1.35-2.22-.26-4.56-1.11-4.56-4.95 0-1.1.4-2 1.04-2.7-.1-.25-.45-1.28.1-2.67 0 0 .85-.27 2.75 1.03a9.55 9.55 0 0 1 5 0c1.9-1.3 2.75-1.03 2.75-1.03.55 1.4.2 2.42.1 2.67.65.7 1.04 1.6 1.04 2.7 0 3.85-2.34 4.69-4.57 4.94.36.31.68.9.68 1.82v2.7c0 .26.18.57.69.47A10 10 0 0 0 12 2Z"/></svg>; }
 export function HuggingFaceIcon({ size, ...props }: IconProps) { return <svg {...icon(size)} {...props}><circle cx="12" cy="12" r="9" fill="#fbbf24"/><circle cx="9" cy="10" r="1" fill="#78350f"/><circle cx="15" cy="10" r="1" fill="#78350f"/><path d="M8 14c1.1 1.6 2.4 2.2 4 2.2s2.9-.6 4-2.2M7 7.5l-1.5-1M17 7.5l1.5-1" stroke="#78350f" strokeWidth="1.5" strokeLinecap="round"/></svg>; }
 export function ArxivIcon({ size, ...props }: IconProps) { return <svg {...icon(size)} {...props}><rect x="2" y="4" width="20" height="16" rx="3" fill="#9f1239"/><path d="M7 16l3.2-8h1.6l3.2 8m-6.4-2h4.8" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>; }

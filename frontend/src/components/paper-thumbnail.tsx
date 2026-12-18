@@ -8,9 +8,11 @@ export function PaperThumbnail({ arxivId, title, className = "" }: Readonly<{ ar
   const [failedId, setFailedId] = useState<string | null>(null);
   return (
     <a href={`https://arxiv.org/pdf/${encodeURIComponent(arxivId)}`} target="_blank" rel="noreferrer" aria-label={`Open PDF: ${title}`} className={`focus-ring relative block aspect-[3/4] shrink-0 overflow-hidden rounded-sm border border-zinc-700 bg-zinc-900 ${className}`}>
-      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-3 text-center text-zinc-400">
-        <FileText size={28} strokeWidth={1} />
-        <span className="text-[11px]">{failedId === arxivId ? "Preview unavailable · Open PDF" : "Loading paper preview…"}</span>
+      <div className="preview-cover">
+        <span>arXiv</span>
+        <strong>{title}</strong>
+        <div aria-hidden="true" />
+        <span><FileText size={13} strokeWidth={1.5} /> Open PDF</span>
       </div>
       {failedId !== arxivId && (
         // The API returns an already-sized PNG; no additional image proxy is needed.
