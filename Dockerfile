@@ -24,8 +24,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=/app/pyproject.toml \
     uv sync --frozen --no-dev
 
-# Copy source code
+# Include the maintenance CLIs and the curated manifest, without PDFs or exports.
 COPY src /app/src
+COPY tools/*.py /app/tools/
+COPY data/arxiv_pdfs/landmark_papers.json /app/data/arxiv_pdfs/landmark_papers.json
 
 FROM python:3.13-slim-bookworm AS final
 

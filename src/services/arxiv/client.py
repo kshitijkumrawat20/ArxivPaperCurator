@@ -299,8 +299,10 @@ class ArxivClient:
                         response.raise_for_status()
                         return response.text
                     except (httpx.HTTPStatusError, httpx.TransportError, httpx.TimeoutException) as exc:
-                        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in {429, 500, 502, 503, 504}:
-                            raise
+                        if isinstance(exc, httpx.HTTPStatusError):
+                            status = exc.response.status_code
+                            if status != 429 and not 500 <= status < 600:
+                                raise
                         if attempt == self._settings.api_max_retries:
                             raise PipelineException(
                                 f"arXiv metadata API failed after {attempt} attempts: {exc}"
