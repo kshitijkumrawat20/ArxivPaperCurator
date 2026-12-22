@@ -111,3 +111,35 @@ def test_landmark_checkpoints_and_bulk_pair(notebook, tmp_path):
     notebook["write_landmarks"](cached, errors, tmp_path, output)
     with zipfile.ZipFile(output) as bundle:
         assert bundle.read("embedded_chunks.jsonl.gz") == chunks.read_bytes()
+
+
+def test_docling_worker_uses_heading_and_table_order(monkeypatch):
+    import sys
+    from unittest.mock import MagicMock
+    path = ROOT / "notebooks/colab_parse_and_embed.ipynb"
+    cells = {c["id"]: "".join(c["source"]) for c in json.loads(path.read_text(encoding="utf-8"))["cells"]}
+    scope = {}
+    exec(cells["parse"], scope)
+    exec(scope["WORKER_SOURCE"], scope)
+    modules = {}
+    for name in ("datamodel.base_models", "datamodel.accelerator_options", "datamodel.pipeline_options",
+                 "document_converter"):
+        modules[name] = MagicMock()
+        monkeypatch.setitem(sys.modules, "docling." + name, modules[name])
+    converter = modules["document_converter"].DocumentConverter.return_value
+    result = converter.convert.return_value
+    result.status.value = "success"
+    doc = result.document
+    doc.export_to_text.return_value = "word " * 40
+    table = MagicMock()
+    table.label.value = "table"
+    table.export_to_markdown.return_value = "| Heading |"
+    heading = SimpleNamespace(text="Results", label=SimpleNamespace(value="section_header"))
+    doc.iterate_items.return_value = [(heading, 1), (table, 2)]
+    conn = MagicMock()
+    conn.recv.side_effect = ["paper.pdf", EOFError()]
+    scope["convert_pdfs"](conn, "cuda", 300, 80, 50 * 1024**2)
+    converter.convert.assert_called_once_with("paper.pdf", page_range=(1, 80), max_file_size=50 * 1024**2)
+    status, payload = conn.send.call_args.args[0]
+    assert status == "ok"
+    assert scope["structured_pdf"](*payload)["section"] == [{"title": "Results", "content": "| Heading |"}]

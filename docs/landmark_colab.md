@@ -68,7 +68,9 @@ scp arxiv-ec2:RUN_DIR/papers_to_parse.jsonl.gz .
 ```
 
 1. Upload the file to `My Drive/ArXivPaperCurator/landmarks`. Start with a clean folder per export. In Colab this is `/content/drive/MyDrive/ArXivPaperCurator/landmarks`.
+   If a PyMuPDF run already wrote a checkpoint, copy the existing export into a fresh Drive folder and set the notebook's `ROOT` to that folder. The completed EC2 seed and metadata sync can be reused.
 2. Open [colab_parse_and_embed.ipynb](../notebooks/colab_parse_and_embed.ipynb), select a T4, allow Drive access and run the cells in order. Keep `INCLUDE_EXISTING_META_ONLY=True` for the full backlog. Set `MAX_PAPERS_THIS_RUN=5` for a smoke test, then `None` for the rest.
+   Docling defaults to CUDA with OCR disabled and table structure enabled. Budget tens of seconds to several minutes per PDF as a planning estimate. Time the first five on your T4. The 300-second `PARSE_TIMEOUT_SECONDS` includes worker startup for the group's first paper. Set `DOCLING_DEVICE="cpu"` for CPU parsing if needed. The Docling process exits before Jina takes the GPU. Jina groups similar-length chunks in batches of 64 and reduces the batch size after CUDA OOM.
 3. Resume against the same input and folder with one writer. Keep `checkpoint.json`, `done_ids.txt`, `failed_pdfs.jsonl` and both archives together. Review failures. Title/abstract fallbacks get chunks but stay pending in PostgreSQL. Retry them later with a fresh export in a new folder.
 4. Once the notebook reports no remaining papers, download both archives together. From their local directory run
 

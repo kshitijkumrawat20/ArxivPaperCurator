@@ -35,14 +35,12 @@ def vectors(texts):
 
 @pytest.fixture
 def nb(monkeypatch):
-    pdf = SimpleNamespace(open=MagicMock(), FileDataError=RuntimeError)
-    monkeypatch.setitem(sys.modules, "pymupdf", pdf)
     torch = SimpleNamespace(
         inference_mode=lambda: lambda fn: fn, float16="fp16",
         amp=SimpleNamespace(autocast=MagicMock(return_value=nullcontext())),
         cuda=SimpleNamespace(OutOfMemoryError=MemoryError, empty_cache=MagicMock()),
     )
-    scope = dict(torch=torch, np=np, model=SimpleNamespace(encode=lambda texts, **kw: vectors(texts)),
+    scope = dict(torch=torch, np=np, model=MagicMock(encode=lambda texts, **kw: vectors(texts)),
                  MAX_PAGES=2, MAX_PDF_BYTES=1024, DELAY_SECONDS=3.5, PAPERS_PER_CHECKPOINT=2)
     for cell in json.loads(NOTEBOOK.read_text(encoding="utf-8"))["cells"]:
         if cell["cell_type"] != "code" or cell["id"] == "packages":
@@ -52,13 +50,16 @@ def nb(monkeypatch):
         if cell["id"] in {"inputs", "resume", "download", "parse", "schema", "chunker",
                           "documents", "inference", "storage"}:
             exec(source, scope)
+    scope["worker_type"] = scope["DoclingWorker"]
+    scope["DoclingWorker"] = MagicMock()
     return scope
 
 
 def fake_pdf(nb, pages):
-    doc = MagicMock(page_count=len(pages))
-    doc.__getitem__.side_effect = [MagicMock(get_text=MagicMock(return_value=text)) for text in pages]
-    nb["pymupdf"].open.return_value.__enter__.return_value = doc
+    items = [(label, value) for content in pages[:2] for label, value in
+             (("section_header", "Results"), ("text", content))]
+    worker = nb["DoclingWorker"].return_value.__enter__.return_value
+    worker.parse.side_effect = lambda _: nb["structured_pdf"](" ".join(pages[:2]), items)
 
 
 def paper(key):
@@ -97,9 +98,12 @@ async def test_export_notebook_and_paired_import_match_live_indexer(nb, tmp_path
         stats = import_updates(db, tmp_path / nb["PARSED"], chunks=chunks)
         assert stats == dict(updated=1, skipped_mismatch=0, skipped_processed=0, skipped_fallback=1, failed=0)
         assert good.pdf_processed and not scanned.pdf_processed
-        assert good.parser_metadata["truncated"] and len(good.sections) == 2
+        assert good.parser_used == "docling" and len(good.sections) == 2
+        assert good.parser_metadata == {"source": "docling", "source_format": "pdf",
+            "note": "Content extracted from PDF, metadata comes from arXiv API"}
+        assert good.sections[0]["title"] == "Results"
         assert "\x00" not in good.raw_text and "unparsed" not in good.raw_text
-        assert good.sections[1] == {"title": "Page 2", "content": ("details " * 43).strip()}
+        assert good.sections[1] == {"title": "Results (2)", "content": ("details " * 43).strip()}
         client, search = AsyncMock(), MagicMock()
         client.embed_passages.side_effect = lambda texts, batch_size: vectors(texts)
         indexer = HybridIndexingService(TextChunker(270, 27, 45), client, search)
@@ -185,3 +189,37 @@ def test_download_limits_and_retry_after(nb):
     with pytest.raises(ValueError, match="size cap"):
         downloader.fetch("2303.18223")
     clock.sleep.assert_called_with(3.5)
+
+@pytest.mark.parametrize("error", [TimeoutError("300s"), ValueError("corrupt")])
+def test_failed_conversion_keeps_metadata_and_releases_gpu(nb, tmp_path, error):
+    engine = create_engine("sqlite://")
+    Paper.__table__.create(engine)
+    with Session(engine) as db:
+        db.add(paper("2401.00001"))
+        db.commit()
+        export(db, set(), OPTIONS, tmp_path / nb["SOURCE"])
+    events = []
+    manager = nb["DoclingWorker"].return_value
+    def fail(_):
+        events.append("parse")
+        raise error
+    manager.__enter__.return_value.parse.side_effect = fail
+    manager.__exit__.side_effect = lambda *_: events.append("worker exited")
+    nb["model"].to.side_effect = lambda _: events.append("cuda")
+    nb["model"].cpu.side_effect = lambda: events.append("cpu")
+    nb["PdfDownloader"].fetch = lambda self, key: b"pdf"
+    nb["run"](tmp_path, True, None, 64)
+    assert events == ["parse", "worker exited", "cuda", "cpu"]
+    assert str(error) in (tmp_path / nb["FAILURES"]).read_text()
+    with gzip.open(tmp_path / nb["PARSED"]) as rows:
+        row = json.load(rows)
+    assert row["raw_text"] is None and row["section"] == [] and row["pdf_processed"] is False
+    assert list(actions(tmp_path / nb["VECTORS"], "chunks"))[0]["_source"]["chunk_text"].startswith("Study Abstract:")
+
+def test_stuck_worker_is_killed_before_next_phase(nb):
+    nb.update(DOCLING_DEVICE="cpu", PARSE_TIMEOUT_SECONDS=1,
+              WORKER_SOURCE="def convert_pdfs(*args):\n    import time\n    time.sleep(60)")
+    with nb["worker_type"]() as worker:
+        with pytest.raises(TimeoutError, match="exceeded"):
+            worker.parse(b"%PDF-")
+        assert worker.process is None

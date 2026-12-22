@@ -1,7 +1,11 @@
 """BM25 query construction and paper metadata discovery."""
 
+import re
 from datetime import date, timedelta
 from typing import Any, Optional
+
+
+ARXIV_ID = re.compile(r"(?:arxiv:\s*)?(\d{4}\.\d{4,5})(v\d+)?", re.IGNORECASE)
 
 
 def build_metadata_search_query(
@@ -12,11 +16,30 @@ def build_metadata_search_query(
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
 ) -> dict[str, Any]:
-    must = []
-    if query.strip():
-        must.append({"multi_match": {"query": query.strip(), "fields": ["title^3", "abstract^2", "authors"], "type": "best_fields"}})
+    query = query.strip()
+    sort = [{"published_date": {"order": "desc"}}, {"arxiv_id": {"order": "asc"}}]
+    should = []
+    match = ARXIV_ID.fullmatch(query)
+    if match:
+        base, version = match.groups()
+        if version:
+            clause = {"term": {"arxiv_id": base + version.lower()}}
+        else:
+            clause = {"bool": {"minimum_should_match": 1, "should": [
+                {"term": {"arxiv_id": {"value": base, "boost": 100.0}}},
+                {"prefix": {"arxiv_id": {"value": base + "v", "boost": 90.0}}},
+            ]}}
+    elif query:
+        clause = {"multi_match": {"query": query, "fields": ["title^4", "abstract^2", "authors"],
+                                  "type": "best_fields", "operator": "and"}}
+        should = [
+            {"match_phrase": {"title": {"query": query, "boost": 20.0}}},
+            {"multi_match": {"query": query, "fields": ["title^8", "abstract^3"], "type": "phrase"}},
+        ]
     else:
-        must.append({"match_all": {}})
+        clause = {"match_all": {}}
+    if query:
+        sort.insert(0, {"_score": {"order": "desc"}})
     filters = []
     if categories:
         filters.append({"terms": {"categories": categories}})
@@ -29,7 +52,9 @@ def build_metadata_search_query(
         published_range["lt"] = (date_to + timedelta(days=1)).isoformat()
     if published_range:
         filters.append({"range": {"published_date": published_range}})
-    bool_query: dict[str, Any] = {"must": must}
+    bool_query: dict[str, Any] = {"must": [clause]}
+    if should:
+        bool_query["should"] = should
     if filters:
         bool_query["filter"] = filters
     return {
@@ -37,7 +62,7 @@ def build_metadata_search_query(
         "size": size,
         "from": from_,
         "track_total_hits": True,
-        "sort": [{"published_date": {"order": "desc"}}, {"arxiv_id": {"order": "asc"}}],
+        "sort": sort,
         "_source": ["arxiv_id", "title", "abstract", "authors", "categories", "published_date", "pdf_url"],
     }
 
