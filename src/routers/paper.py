@@ -1,5 +1,8 @@
 import asyncio
 import re
+from typing import Literal
+from src.dependencies import OptionalUserDep, CurrentUserDep
+from src.services.paper_votes import change_vote, vote_states, ranked_feed, preferences
 
 from datetime import date
 
@@ -171,7 +174,8 @@ async def generate_paper_insights(
 
 @router.get("/", response_model=PaperSearchResponse)
 def list_paper(
-    db: SessionDep, 
+    db: SessionDep,
+    user: OptionalUserDep = None,
     limit: int = Query(default=100, ge=1, le=100, description="Number of papers to return (default: 100, max: 1000)"),
     offset: int = Query(default=0, ge=0, description="Number of papers to skip (default: 0)"),
 ) -> PaperSearchResponse: 
@@ -182,9 +186,10 @@ def list_paper(
     summaries = PaperInsightRepository(db).get_summaries_by_arxiv_ids(
         [paper.arxiv_id for paper in papers]
     )
+    states = vote_states(db, [p.arxiv_id for p in papers], user)
     responses = [
         PaperResponse.model_validate(paper).model_copy(
-            update={"insight_summary": summaries.get(paper.arxiv_id)}
+            update={**states.get(paper.arxiv_id, {}), "insight_summary": summaries.get(paper.arxiv_id)}
         )
         for paper in papers
     ]
@@ -195,6 +200,9 @@ def list_paper(
 def discover_papers(
     db: SessionDep,
     opensearch: OpenSearchDep,
+    user: OptionalUserDep = None,
+    ranking: Literal["default", "trending", "top"] = "default",
+    window: Literal["all", "week"] = "all",
     query: str = Query(default="", max_length=500),
     categories: list[str] | None = Query(default=None),
     date_from: date | None = Query(default=None),
@@ -206,16 +214,20 @@ def discover_papers(
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=422, detail="date_from must be on or before date_to")
     try:
-        result = MetadataDiscoveryService(opensearch).search(
-            query=query, size=size, from_=offset, categories=categories, date_from=date_from, date_to=date_to
-        )
+        if ranking == "default":
+            result = MetadataDiscoveryService(opensearch).search(
+                query=query, size=size, from_=offset, categories=categories, date_from=date_from, date_to=date_to
+            )
+        else:
+            result = ranked_feed(db, ranking, window, query, categories, date_from, date_to, offset, size)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Paper discovery search is currently unavailable") from exc
     summaries = PaperInsightRepository(db).get_summaries_by_arxiv_ids(
         [hit["arxiv_id"] for hit in result["hits"]]
     )
+    states = vote_states(db, [hit["arxiv_id"] for hit in result["hits"]], user)
     hydrated_hits = [
-        {**hit, "insight_summary": summaries.get(hit["arxiv_id"])}
+        {**hit, **states.get(hit["arxiv_id"], {}), "insight_summary": summaries.get(hit["arxiv_id"])}
         for hit in result["hits"]
     ]
     return MetadataDiscoveryResponse(
@@ -341,10 +353,15 @@ async def ingest_paper_on_demand(
 def match_project_to_papers(
     request: ProjectMatchRequest,
     opensearch: OpenSearchDep,
+    db: SessionDep,
+    user: OptionalUserDep = None,
 ) -> ProjectMatchResponse:
     """Rank papers from the vector-free metadata index for a project description."""
     try:
-        return ProjectPaperMatchService(opensearch).match(request)
+        result = ProjectPaperMatchService(opensearch).match(request, preferences(db, user))
+        states = vote_states(db, [p.arxiv_id for p in result.papers], user)
+        result.papers = [p.model_copy(update=states.get(p.arxiv_id, {})) for p in result.papers]
+        return result
     except ProjectMatchSearchUnavailableError as exc:
         # Don't expose internal OpenSearch details or fall back to global chunk search.
         raise HTTPException(
@@ -359,10 +376,15 @@ def match_project_to_papers(
 def research_radar(
     request: ResearchRadarRequest,
     opensearch: OpenSearchDep,
+    db: SessionDep,
+    user: OptionalUserDep = None,
 ) -> ResearchRadarResponse:
     """Return a recent, metadata-only feed for a bounded set of research topics."""
     try:
-        return ResearchRadarService(opensearch).search(request)
+        result = ResearchRadarService(opensearch).search(request, preferences(db, user))
+        states = vote_states(db, [p.arxiv_id for p in result.papers], user)
+        result.papers = [p.model_copy(update=states.get(p.arxiv_id, {})) for p in result.papers]
+        return result
     except ResearchRadarUnavailableError as exc:
         raise HTTPException(
             status_code=503,
@@ -504,9 +526,26 @@ async def ask_about_paper(
         raise HTTPException(status_code=503, detail="Paper question-answering service is unavailable") from exc
 
 
+@router.get("/{arxiv_id}/upvote")
+def get_paper_vote(arxiv_id: str, db: SessionDep, user: OptionalUserDep = None):
+    state = vote_states(db, [arxiv_id], user).get(arxiv_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    return state
+
+
+@router.post("/{arxiv_id}/upvote")
+def toggle_paper_vote(arxiv_id: str, db: SessionDep, user: CurrentUserDep, upvoted: bool | None = None):
+    result = change_vote(db, arxiv_id, user.user_id, upvoted)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    return result
+
+
 @router.get("/{arxiv_id}", response_model=PaperResponse)
 def get_paper_details(
-    db : SessionDep, 
+    db : SessionDep,
+    user: OptionalUserDep = None,
     arxiv_id: str = Path(
         ..., description="The arXiv ID of the paper to retrieve details for", examples=["2101.00001"]
     )
@@ -516,4 +555,4 @@ def get_paper_details(
     paper=  paper_repo.get_by_arxiv_id(arxiv_id)
     if not paper: 
         raise HTTPException(status_code=404, detail=f"Paper with arXiv ID {arxiv_id} not found.")
-    return PaperResponse.model_validate(paper)
+    return PaperResponse.model_validate(paper).model_copy(update=vote_states(db, [arxiv_id], user)[arxiv_id])

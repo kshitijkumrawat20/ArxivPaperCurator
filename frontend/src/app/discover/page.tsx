@@ -1,4 +1,5 @@
 "use client";
+import { useAuth } from "@/components/auth-provider";
 
 import {
   ArrowDownWideNarrow,
@@ -92,6 +93,7 @@ export default function DiscoverPage() {
 }
 
 function Discovery() {
+  const { user } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
   const query = params.get("q") ?? "";
@@ -139,6 +141,8 @@ function Discovery() {
     setError("");
     discover(
       {
+        ranking: sort === "trending" ? "trending" : sort.startsWith("top-") ? "top" : undefined,
+        window: sort === "top-week" ? "week" : undefined,
         query: query.trim(),
         categories,
         size: PAGE_SIZE,
@@ -163,7 +167,7 @@ function Discovery() {
         if (!signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [query, categories, page, reload]);
+  }, [query, categories, page, reload, sort, user?.id]);
 
   function search(text: string) {
     const q = text.trim();
@@ -601,13 +605,18 @@ function Discovery() {
               <label className="discover-choice">
                 <ArrowDownWideNarrow size={16} />
                 <select
-                  aria-label="Sort papers on this page"
+                  aria-label="Rank papers"
                   value={sort}
-                  onChange={(e) => setSort(e.target.value)}
+                  onChange={(e) => { setSort(e.target.value); setFilters({ page: "" }); }}
                 >
                   <option value="default">
                     {query ? "Relevance" : "Newest first"}
                   </option>
+                  <option value="trending">Trending</option>
+                  <optgroup label="Top Voted">
+                    <option value="top-week">This Week's Top</option>
+                    <option value="top-all">All-Time Top</option>
+                  </optgroup>
                   {query && <option value="newest">Newest on page</option>}
                   <option value="title">Title A–Z on page</option>
                 </select>

@@ -11,6 +11,7 @@ from src.schema.api.research_radar import (
     ResearchRadarSignal,
     ResearchRadarWarning,
 )
+from src.services.paper_votes import affinity
 from src.services.metadata_discovery import MetadataDiscoveryService
 
 RRF_K = 60
@@ -27,7 +28,7 @@ class ResearchRadarService:
         self.discovery = MetadataDiscoveryService(opensearch_client)
         self.today_provider = today_provider or (lambda: datetime.now(timezone.utc).date())
 
-    def search(self, request: ResearchRadarRequest) -> ResearchRadarResponse:
+    def search(self, request: ResearchRadarRequest, preferences=None) -> ResearchRadarResponse:
         end_date = self.today_provider()
         start_date = end_date - timedelta(days=request.lookback_days - 1)
         date_window = ResearchRadarDateWindow(
@@ -75,6 +76,8 @@ class ResearchRadarService:
         if successful_searches == 0:
             raise ResearchRadarUnavailableError("All metadata topic searches failed")
 
+        for candidate in papers_by_id.values():
+            candidate["fusion_score"] *= 1 + 0.05 * affinity(candidate, preferences)
         ordered = sorted(
             papers_by_id.values(),
             key=lambda candidate: (

@@ -1,9 +1,14 @@
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from .common import get_cached_services
+
+from src.config import get_settings
+from src.respositories.paper import PaperRepository
+from src.schema.arxiv.paper import ArxivPaper
+from src.services.scheduled_ingestion import refresh_community_signals, weekday_plan, weekend_work
 
 logger = logging.getLogger(__name__)
 
@@ -38,49 +43,87 @@ async def run_paper_ingestion_pipeline(
         )
 
 
+def run_day(context):
+    run = context.get("dag_run")
+    manual = getattr(run, "run_type", None) == "manual"
+    instant = (context.get("logical_date") if manual else context.get("data_interval_end"))
+    instant = instant or context.get("execution_date") or datetime.now(timezone.utc)
+    return instant.astimezone(timezone.utc).date()
+
+
+def ingestion_branch(**context):
+    return "weekend_maintenance" if run_day(context).weekday() >= 5 else "setup_environment"
+
+
+def refresh_daily_signals(**context):
+    cfg = get_settings().ingestion
+    if not cfg.signal_refresh_enabled:
+        return None
+    from src.db.factory import make_database
+    database = make_database()
+    try:
+        with database.get_session() as session:
+            return asyncio.run(refresh_community_signals(run_day(context), session, cfg.signal_lookback_days))
+    finally:
+        database.teardown()
+
+
+async def curated_run(day, cfg, today_votes=None):
+    client, _, database, fetcher, _ = get_cached_services()
+    with database.get_session() as session:
+        plan = await weekday_plan(day, session, client, cfg, today_votes)
+        totals = {"papers_fetched": 0, "papers_stored": 0, "arxiv_ids": [], "errors": [], "curated": True}
+        totals.update(tier1_selected=plan["tier1"], tier2_selected=len(plan["papers"]) - plan["tier1"])
+        repository = PaperRepository(session)
+        for raw in plan["papers"]:
+            paper = ArxivPaper.model_validate(raw)
+            existing = repository.get_by_arxiv_id_family(paper.arxiv_id)
+            if existing:
+                totals["arxiv_ids"].append(existing.arxiv_id)
+                continue
+            result = await fetcher.fetch_and_process_papers(selected_papers=[paper], db_session=session,
+                                                           process_pdfs=client.process_pdfs)
+            if result["papers_stored"] != 1:
+                raise RuntimeError(f"Failed to store selected paper {paper.arxiv_id}")
+            totals["arxiv_ids"].append(paper.arxiv_id)
+            totals["errors"].extend(result["errors"])
+            for key, value in result.items():
+                if type(value) in (int, float):
+                    totals[key] = totals.get(key, 0) + value
+        return totals
+
+
+def weekend_maintenance(**context):
+    cfg = get_settings().ingestion
+    if not cfg.weekend_enabled:
+        return {"disabled": True}
+    from src.services.indexing.factory import make_hybrid_indexing_service
+    from src.services.paper_preparation import PaperPreparationService
+    client, parser, database, fetcher, search = get_cached_services()
+    with database.get_session() as session:
+        repair = None
+        async def prepare(key):
+            nonlocal repair
+            if repair is None:
+                repair = PaperPreparationService(PaperRepository(session), client, parser,
+                                                 make_hybrid_indexing_service(), search)
+            return await repair.prepare(key)
+        result = asyncio.run(weekend_work(run_day(context), session, fetcher.insights_extractor, prepare, cfg))
+        if result["failed"]:
+            raise RuntimeError(f"Weekend maintenance incomplete: {result}")
+        return result
+
+
 def fetch_daily_papers(**context):
-    """Fetch daily papers from arXiv and store in PostgreSQL.
-
-    This task:
-    1. Determines the target date (defaults to yesterday)
-    2. Fetches papers from arXiv API
-    3. Downloads and processes PDFs using Docling when ARXIV__PROCESS_PDFS is enabled (default: true)
-    4. Stores metadata and parsed content in PostgreSQL
-
-    Note: OpenSearch indexing is handled by a separate dedicated task
-    """
-    logger.info("Starting daily paper fetching task")
-
-    execution_date = context.get("execution_date")
-    if execution_date:
-        target_dt = execution_date - timedelta(days=1)
-        target_date = target_dt.strftime("%Y%m%d")
+    day = run_day(context)
+    cfg = get_settings().ingestion
+    if cfg.curated_enabled:
+        ti = context.get("ti")
+        votes = ti.xcom_pull(task_ids="refresh_community_signals") if ti else None
+        results = asyncio.run(curated_run(day, cfg, votes))
     else:
-        yesterday = datetime.now() - timedelta(days=1)
-        target_date = yesterday.strftime("%Y%m%d")
-
-    logger.info(f"Fetching papers for date: {target_date}")
-
-    results = asyncio.run(
-        run_paper_ingestion_pipeline(
-            target_date=target_date,
-            process_pdfs=None,
-        )
-    )
-
-    logger.info(
-        "Daily fetch complete: %s papers for %s; TeX parsed=%s, PDF fallback=%s, insights generated=%s, insights failed=%s",
-        results["papers_fetched"],
-        target_date,
-        results.get("tex_parsed_count", 0),
-        results.get("pdf_fallback_count", 0),
-        results.get("insights_generated", 0),
-        results.get("insights_failed", 0),
-    )
-
-    results["date"] = target_date
-    ti = context.get("ti")
-    if ti:
+        results = asyncio.run(run_paper_ingestion_pipeline((day - timedelta(days=1)).strftime("%Y%m%d")))
+    results["date"] = day.strftime("%Y%m%d")
+    if ti := context.get("ti"):
         ti.xcom_push(key="fetch_results", value=results)
-
     return results

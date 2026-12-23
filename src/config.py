@@ -93,6 +93,20 @@ class ArxivSettings(BaseConfigSettings):
         return v
     
 
+class IngestionSettings(BaseConfigSettings):
+    model_config = SettingsConfigDict(env_prefix="INGESTION__")
+    curated_enabled: bool = True
+    weekend_enabled: bool = True
+    signal_refresh_enabled: bool = True
+    signal_lookback_days: int = Field(7, ge=1, le=14)
+    tier1_target: int = Field(18, ge=0, le=30)
+    tier2_target: int = Field(12, ge=0, le=30)
+    daily_cap: int = Field(30, ge=1, le=30)
+    candidate_limit: int = Field(100, ge=1, le=250)
+    weekend_insight_cap: int = Field(4, ge=0, le=15)
+    weekend_repair_cap: int = Field(2, ge=0, le=5)
+
+
 class PDFParserSettings(BaseConfigSettings):
     """PDF parser settings."""
     model_config = SettingsConfigDict(
@@ -260,6 +274,7 @@ class Settings(BaseConfigSettings):
     JINA_FALLBACK_TIMEOUT_SECONDS: float = 120.0
 
     # arXiv settings
+    ingestion: IngestionSettings = Field(default_factory=IngestionSettings)
     arxiv: ArxivSettings = Field(default_factory=ArxivSettings)
 
     DOCLING_SERVICE_URL: str = "https://kshitijk20-reddit-hack.hf.space"

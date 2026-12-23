@@ -70,6 +70,9 @@ class ProjectMatchSignal(BaseModel):
 
 
 class ProjectMatchPaper(BaseModel):
+    upvote_count: int = 0
+    external_score: int | None = None
+    upvoted: bool = False
     retrieval_rank: int = Field(ge=1)
     arxiv_id: str
     title: str

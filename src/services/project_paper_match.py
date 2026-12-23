@@ -13,6 +13,7 @@ from src.schema.api.project_match import (
     ProjectMatchSignal,
     ProjectQueryContext,
 )
+from src.services.paper_votes import affinity
 from src.services.metadata_discovery import MetadataDiscoveryService
 
 logger = logging.getLogger(__name__)
@@ -39,7 +40,7 @@ class ProjectPaperMatchService:
     def __init__(self, opensearch_client: Any):
         self.discovery = MetadataDiscoveryService(opensearch_client)
 
-    def match(self, request: ProjectMatchRequest) -> ProjectMatchResponse:
+    def match(self, request: ProjectMatchRequest, preferences=None) -> ProjectMatchResponse:
         search_query = self._build_query(request)
         context = ProjectQueryContext(
             project_title=request.project_title or None,
@@ -56,7 +57,7 @@ class ProjectPaperMatchService:
         try:
             result = self.discovery.search(
                 query=search_query,
-                size=request.top_k,
+                size=request.top_k + (2 if preferences else 0),
                 from_=0,
                 categories=request.categories or None,
                 date_from=request.date_from,
@@ -67,7 +68,11 @@ class ProjectPaperMatchService:
         candidates = []
         seen_exact_ids = set()
         terms = [term for term in self._match_terms(request) if self._find_term(search_query, term) is not None]
-        for hit in result.get("hits", []):
+        hits = result.get("hits", [])
+        if preferences:
+            ranked = sorted(enumerate(hits), key=lambda item: item[0] - 1.5 * affinity(item[1], preferences))
+            hits = [hit for _, hit in ranked[:request.top_k]]
+        for hit in hits:
             arxiv_id = str(hit.get("arxiv_id") or "")
             if not arxiv_id or arxiv_id in seen_exact_ids:
                 continue

@@ -10,9 +10,9 @@ from src.services.opensearch.factory import make_opensearch_client_fresh
 logger = logging.getLogger(__name__)
 
 
-async def _index_papers_with_chunks(papers, recent_papers=None):
+async def _index_papers_with_chunks(papers, recent_papers=None, indexing_service=None):
     """Async helper to index papers with chunking and embeddings."""
-    indexing_service = make_hybrid_indexing_service()
+    indexing_service = indexing_service or make_hybrid_indexing_service()
 
     def serialize(paper):
         if not hasattr(paper, "__dict__"):
@@ -70,6 +70,26 @@ def index_papers_hybrid(**context):
             from src.models.paper import Paper
             from src.respositories.paper import PaperRepository
 
+            if (fetch_results or {}).get("curated"):
+                async def index_selected():
+                    service = make_hybrid_indexing_service()
+                    totals = dict(papers_processed=0, total_chunks_created=0, total_chunks_indexed=0,
+                                  total_embeddings_generated=0, total_errors=0, self_heal_papers_processed=0)
+                    repository = PaperRepository(session)
+                    for key in fetch_results["arxiv_ids"]:
+                        paper = repository.get_by_arxiv_id(key)
+                        if paper is None:
+                            raise RuntimeError(f"Selected paper missing from database: {key}")
+                        counts = await _index_papers_with_chunks([paper], indexing_service=service)
+                        if counts["total_errors"] or not counts["total_chunks_indexed"]:
+                            raise RuntimeError(f"Chunk indexing incomplete for {key}")
+                        for name in totals:
+                            totals[name] += counts[name]
+                    return totals
+                stats = asyncio.run(index_selected())
+                ti.xcom_push(key="hybrid_index_stats", value=stats)
+                return stats
+
             if fetch_results is not None and "arxiv_ids" in fetch_results:
                 arxiv_ids = fetch_results.get("arxiv_ids", [])
                 papers = session.query(Paper).filter(Paper.arxiv_id.in_(arxiv_ids)).all() if arxiv_ids else []
@@ -118,7 +138,18 @@ def index_papers_metadata(**context):
             from src.respositories.paper import PaperRepository
 
             repository = PaperRepository(session)
-            fetched_papers = repository.get_by_arxiv_ids(arxiv_ids)
+            if (fetch_results or {}).get("curated"):
+                from sqlalchemy import select
+                from sqlalchemy.orm import load_only
+                from src.models.paper import Paper
+
+                query = select(Paper).where(Paper.arxiv_id.in_(arxiv_ids)).options(load_only(
+                    Paper.arxiv_id, Paper.title, Paper.abstract, Paper.authors, Paper.categories,
+                    Paper.published_date, Paper.pdf_url, Paper.updated_at,
+                ))
+                fetched_papers = list(session.scalars(query))
+            else:
+                fetched_papers = repository.get_by_arxiv_ids(arxiv_ids)
             opensearch_client = make_opensearch_client_fresh()
             indexing = MetadataIndexingService(opensearch_client)
 
@@ -145,7 +176,7 @@ def index_papers_metadata(**context):
             # Scan PostgreSQL in stable keyset pages and only write IDs missing
             # from OpenSearch, so old partial-ingestion gaps also self-heal.
             last_arxiv_id = None
-            while True:
+            while not (fetch_results or {}).get("curated"):
                 page = repository.get_metadata_batch_after(last_arxiv_id, limit=500)
                 if not page:
                     break

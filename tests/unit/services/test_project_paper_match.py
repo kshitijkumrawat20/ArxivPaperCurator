@@ -127,7 +127,8 @@ def test_query_and_response_are_bounded_and_route_is_declared_before_dynamic_det
     assert len(result.query_context.search_query) <= MAX_SEARCH_QUERY_CHARS
     assert result.query_context.search_query == opensearch.search_paper_metadata.call_args.args[0]["query"]["bool"]["must"][0]["multi_match"]["query"]
 
-    source = Path("src/routers/paper.py").read_text(encoding="utf-8")
-    assert source.index('@router.post("/match-project"') < source.index('@router.get("/{arxiv_id}"')
+    from src.routers.paper import router
+    routes = [(route.path, method) for route in router.routes for method in route.methods]
+    assert routes.index(("/papers/match-project", "POST")) < routes.index(("/papers/{arxiv_id}", "GET"))
     main_source = Path("src/main.py").read_text(encoding="utf-8")
     assert 'app.include_router(paper.router, prefix="/api/v1")' in main_source

@@ -3,6 +3,7 @@
 import { ArrowUpRight, BarChart3, Code2, FileText } from "lucide-react";
 import Link from "next/link";
 import type { PaperPreview } from "@/lib/api";
+import { PaperVoteButton } from "@/components/paper-vote-button";
 import { SavedPaperButton } from "@/components/saved-paper-button";
 import { InlineMathContent } from "@/components/markdown-content";
 import { GitHubIcon, HuggingFaceIcon } from "@/components/brand-icons";
@@ -73,6 +74,7 @@ export function PaperCard({ paper, index, onSelectMethod }: Readonly<{ paper: Pa
           )}
         </div>
         <footer className="journal-metrics">
+          <PaperVoteButton paper={paper} />
           <Link href={href} className="open-paper">Read paper <ArrowUpRight size={14} /></Link>
           <a href={paper.pdf_url || `https://arxiv.org/pdf/${encodeURIComponent(paper.arxiv_id)}`} target="_blank" rel="noreferrer">
             <FileText size={15} /> PDF

@@ -42,6 +42,7 @@ import {
   PaperTriageBanner,
 } from "@/components/paper-insights";
 import { ErrorBanner, ProgressList } from "@/components/request-status";
+import { PaperVoteButton } from "@/components/paper-vote-button";
 import { SavedPaperButton } from "@/components/saved-paper-button";
 import { DeepDiveSkeleton, PaperReaderSkeleton } from "@/components/skeletons";
 import {
@@ -274,7 +275,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
         if (!signal?.aborted) setPaperLoading(false);
       }
     },
-    [arxivId],
+    [arxivId, user?.id],
   );
 
   const loadInsights = useCallback(
@@ -769,6 +770,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
               className="rounded-full border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5 text-[10px] hover:border-zinc-700"
             />
           )}
+          {paper && <PaperVoteButton paper={paper} />}
           {paper && <SavedPaperButton arxivId={arxivId} />}
           <button
             type="button"

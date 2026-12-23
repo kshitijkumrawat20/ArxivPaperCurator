@@ -54,6 +54,15 @@ class PostgresSQLDatabase(BaseDatabase):
                         )
                     )
 
+    def _ensure_signal_sync_timestamp(self) -> None:
+        table = "paper_community_signals"
+        if "last_synced_at" in {c["name"] for c in inspect(self.engine).get_columns(table)}:
+            return
+        with self.engine.begin() as conn:
+            ddl = ("ADD COLUMN IF NOT EXISTS last_synced_at TIMESTAMPTZ"
+                   if self.engine.dialect.name == "postgresql" else "ADD COLUMN last_synced_at DATETIME")
+            conn.execute(text(f"ALTER TABLE {table} {ddl}"))
+
     def _ensure_paper_insight_columns(self) -> None:
         """Add insight fields to existing deployments without requiring Alembic."""
         engine = self.engine
@@ -124,6 +133,8 @@ class PostgresSQLDatabase(BaseDatabase):
             # Register all model tables before create_all inspects the shared metadata.
             import src.models.historical_backfill  # noqa: F401
             import src.models.paper  # noqa: F401
+            import src.models.scheduled_ingestion  # noqa: F401
+            import src.models.paper_vote  # noqa: F401
             import src.models.paper_brief  # noqa: F401
             import src.models.paper_insight  # noqa: F401
             import src.models.saved_paper  # noqa: F401
@@ -131,6 +142,11 @@ class PostgresSQLDatabase(BaseDatabase):
             import src.models.user_profile  # noqa: F401
 
             Base.metadata.create_all(bind = self.engine) # Create all tables defined in the SQLAlchemy models if they do not already exist in the database.Base is the declarative base class that contains the metadata for all the models.
+            if "upvote_count" not in {c["name"] for c in inspect(self.engine).get_columns("papers")}:
+                with self.engine.begin() as conn:
+                    guard = "IF NOT EXISTS " if self.engine.dialect.name == "postgresql" else ""
+                    conn.execute(text(f"ALTER TABLE papers ADD COLUMN {guard}upvote_count INTEGER NOT NULL DEFAULT 0"))
+            self._ensure_signal_sync_timestamp()
             self._ensure_paper_insight_columns()
             self._ensure_user_id_column_width()
 

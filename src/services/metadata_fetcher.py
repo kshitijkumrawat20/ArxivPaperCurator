@@ -56,6 +56,7 @@ class MetadataFetcher:
         start: int = 0,
         id_list: Optional[List[str]] = None,
         generate_insights: bool = True,
+        selected_papers: Optional[List[ArxivPaper]] = None,
         # index_to_opensearch: bool = False,
     ) -> Dict[str, Any]:
         """
@@ -100,7 +101,7 @@ class MetadataFetcher:
 
         try:
             # Step 1: Fetch paper metadata from arXiv
-            papers = await self.arxiv_client.fetch_paperts(
+            papers = selected_papers if selected_papers is not None else await self.arxiv_client.fetch_paperts(
                 max_results=max_results,
                 start=start,
                 from_date=from_date,

@@ -44,6 +44,9 @@ class PaperCreate(PaperBase):
 
 
 class PaperResponse(PaperBase):
+    upvote_count: int = 0
+    external_score: int | None = None
+    upvoted: bool = False
     id: UUID
     # Parsed PDF content (optional fields)
     raw_text: Optional[str] = Field(None, description="Full raw text extracted from PDF")

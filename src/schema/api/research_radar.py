@@ -78,6 +78,9 @@ class ResearchRadarSignal(BaseModel):
 
 
 class ResearchRadarPaper(BaseModel):
+    upvote_count: int = 0
+    external_score: int | None = None
+    upvoted: bool = False
     arxiv_id: str
     title: str = Field(max_length=500)
     abstract_excerpt: str = Field(max_length=1000)

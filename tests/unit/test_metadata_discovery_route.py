@@ -21,6 +21,7 @@ def test_discovery_route_serializes_paper_result_and_filters(monkeypatch):
         "src.routers.paper.PaperInsightRepository.get_summaries_by_arxiv_ids",
         lambda _repository, _arxiv_ids: {},
     )
+    monkeypatch.setattr("src.routers.paper.vote_states", lambda *_: {})
     response = discover_papers(
         object(), opensearch, query="model", categories=["cs.AI"], date_from=date(2020, 1, 1),
         date_to=date(2025, 1, 1), size=5, offset=10,

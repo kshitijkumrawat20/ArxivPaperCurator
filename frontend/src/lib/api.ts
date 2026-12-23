@@ -65,6 +65,9 @@ export interface HealthResponse {
 }
 
 export interface MetadataPaper {
+  upvote_count?: number;
+  external_score?: number | null;
+  upvoted?: boolean;
   arxiv_id: string;
   title: string;
   abstract: string;
@@ -88,6 +91,8 @@ export interface DiscoveryResponse {
 }
 
 export interface DiscoveryParams {
+  ranking?: "trending" | "top";
+  window?: "all" | "week";
   query?: string;
   categories?: string[];
   date_from?: string;
@@ -408,6 +413,9 @@ export interface TasksSummaryResponse {
 }
 
 export interface PaperResponse {
+  upvote_count?: number;
+  external_score?: number | null;
+  upvoted?: boolean;
   id: string;
   arxiv_id: string;
   title: string;
@@ -468,6 +476,9 @@ export interface SavedProjectRequest {
 }
 
 export interface PaperPreview {
+  upvote_count?: number;
+  external_score?: number | null;
+  upvoted?: boolean;
   arxiv_id: string;
   title: string;
   abstract?: string;
@@ -586,6 +597,8 @@ export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
 
 export function discover(params: DiscoveryParams, signal?: AbortSignal): Promise<DiscoveryResponse> {
   const query = new URLSearchParams();
+  if (params.ranking) query.set("ranking", params.ranking);
+  if (params.window) query.set("window", params.window);
   if (params.query !== undefined) query.set("query", params.query);
   params.categories?.forEach((category) => query.append("categories", category));
   if (params.date_from) query.set("date_from", params.date_from);
@@ -732,6 +745,14 @@ export function getDeepDive(
     `/papers/${encodeURIComponent(id)}/deep-dive`,
     { method: "POST", body: JSON.stringify(payload) },
   );
+}
+
+type VoteState = { upvote_count: number; upvoted: boolean };
+export function getVote(id: string, signal?: AbortSignal) {
+  return request<VoteState>(`/papers/${encodeURIComponent(id)}/upvote`, { signal });
+}
+export function setVote(id: string, desired: boolean) {
+  return request<VoteState>(`/papers/${encodeURIComponent(id)}/upvote?upvoted=${desired}`, { method: "POST" });
 }
 
 export function getPaper(

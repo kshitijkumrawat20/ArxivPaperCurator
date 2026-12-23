@@ -80,6 +80,7 @@ export default function SavedPapersPage() {
           categories,
           published_date,
           pdf_url,
+          upvote_count, upvoted, external_score,
           insight_summary,
         } = await getPaper(saved.arxiv_id, controller.signal);
         return {
@@ -89,7 +90,7 @@ export default function SavedPapersPage() {
           authors,
           categories,
           published_date,
-          pdf_url,
+          pdf_url, upvote_count, upvoted, external_score,
           insight_summary,
         };
       }),

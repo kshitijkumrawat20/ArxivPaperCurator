@@ -1,4 +1,5 @@
 "use client";
+import { useAuth } from "@/components/auth-provider";
 
 import { ArrowRight, ArrowUpRight, Bookmark, BrainCircuit, Code2, Languages, Network, RefreshCw, Scan, Search, Trophy } from "lucide-react";
 import Link from "next/link";
@@ -50,6 +51,7 @@ function Benchmarks({ tasks }: { tasks: TasksSummaryResponse }) {
 }
 
 export default function HomePage() {
+  const { user } = useAuth();
 
   const [catalog, setCatalog] = useState<DiscoveryResponse | null>(null);
   const [tasks, setTasks] = useState<TasksSummaryResponse | null>(null);
@@ -75,7 +77,7 @@ export default function HomePage() {
       .catch(() => { if (!controller.signal.aborted) { setTasks(null); setTasksError(true); } })
       .finally(() => { if (!controller.signal.aborted) setTasksLoading(false); });
     return () => controller.abort();
-  }, [reload]);
+  }, [reload, user?.id]);
 
   const taskCount = tasks ? new Set(tasks.groups.map(group => group.task.trim().toLowerCase())).size : null;
   const resultCount = tasks?.groups.reduce((sum, group) => sum + group.results.length, 0);

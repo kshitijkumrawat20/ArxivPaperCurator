@@ -13,6 +13,9 @@ class SearchRequest(BaseModel):
 
 
 class MetadataDiscoveryHit(BaseModel):
+    upvote_count: int = 0
+    external_score: int | None = None
+    upvoted: bool = False
     arxiv_id: str
     title: str
     abstract: str

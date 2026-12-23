@@ -2,8 +2,8 @@ from datetime import datetime, timedelta
 
 from airflow import DAG
 from airflow.operators.bash import BashOperator
-from airflow.operators.python import PythonOperator
-from arxiv_ingestion.fetching import fetch_daily_papers
+from airflow.operators.python import BranchPythonOperator, PythonOperator
+from arxiv_ingestion.fetching import fetch_daily_papers, ingestion_branch, refresh_daily_signals, weekend_maintenance
 from arxiv_ingestion.indexing import index_papers_hybrid, index_papers_metadata, verify_hybrid_index
 from arxiv_ingestion.reporting import generate_daily_report
 
@@ -26,7 +26,7 @@ dag = DAG(
     "arxiv_paper_ingestion",
     default_args=default_args,
     description="Daily arXiv CS.AI paper pipeline. fetch → store to PostgreSQL → chunk & embed → hybrid OpenSearch indexing",
-    schedule="0 6 * * 1-5",  # Monday-Friday at 6 AM UTC
+    schedule="0 6 * * *",  # Daily at 6 AM UTC
     max_active_runs=1,
     catchup=False,
     tags=["arxiv", "papers", "ingestion","hybrid-search", "embeddings", "chunks"],
@@ -80,6 +80,8 @@ cleanup_task = BashOperator(
     dag=dag,
 )
 
-# Task dependencies
-# Main pipeline: setup -> fetch -> (retry + index_hybrid) -> report -> cleanup
+choose = BranchPythonOperator(task_id="choose_mode", python_callable=ingestion_branch, dag=dag)
+maintenance = PythonOperator(task_id="weekend_maintenance", python_callable=weekend_maintenance, dag=dag)
+refresh = PythonOperator(task_id="refresh_community_signals", python_callable=refresh_daily_signals, dag=dag)
+refresh >> choose >> [setup_task, maintenance]
 setup_task >> fetch_task >> [index_metadata_task, index_hybrid_task] >> report_task >> cleanup_task
