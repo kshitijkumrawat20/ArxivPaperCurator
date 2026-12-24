@@ -106,6 +106,75 @@ def extract_latex_equations(text: str, *, limit: int = 25) -> list[str]:
 _EVIDENCE = re.compile(r"\b(results?|experiments?|evaluat\w*|benchmarks?|tables?|outperform\w*|baseline|accuracy|F1|BLEU|WER)\b", re.I)
 
 
+_TRAINING = re.compile(
+    r"\b(training|hardware|GPUs?|TPUs?|parameters?|hyperparameters?|optimizer|dropout|"
+    r"learning rate|batch size|warmup|datasets?|corpus|corpora)\b", re.I
+)
+_COMPARISON = re.compile(r"\b(baselines?|compared|comparison|outperform\w*|previous best|table\s+\d+)\b", re.I)
+
+
+def evidence_windows(source, pattern, count, before, after):
+    spans = []
+    for match in pattern.finditer(source):
+        if not spans or match.start() >= spans[-1][1]:
+            spans.append((max(0, match.start() - before), min(len(source), match.end() + after)))
+    if len(spans) > count:
+        spans = [spans[i * (len(spans) - 1) // (count - 1)] for i in range(count)]
+    return "\n".join(source[start:end] for start, end in spans)
+
+
+_DEVICE = re.compile(
+    r"\b(?:we\s+(?:trained|train)(?:\s+(?:our|the)\s+models?)?|(?:our|the)\s+models?\s+(?:was|were)\s+trained)"
+    r"\s+(?:on|using|with)\s+(?P<value>\d+\s+(?:NVIDIA\s+|AMD\s+)?[A-Za-z0-9-]+\s+(?:GPUs?|TPUs?))\b", re.I
+)
+_PARAMETERS = re.compile(
+    r"\b(?:our|the)\s+(?:base\s+|large\s+)?model\s+(?:has|contains|uses)\s+"
+    r"(?P<value>[\d,.]+\s*(?:[MBK]|million|billion)?\s+(?:trainable\s+)?parameters)\b", re.I
+)
+
+
+def unique_quote(pattern, evidence):
+    values = {match["value"] for match in pattern.finditer(evidence)}
+    return values.pop() if len(values) == 1 else None
+
+
+def table_baselines(benchmark, evidence):
+    """Read explicit baseline columns only when the row also identifies the paper's score."""
+    header = []
+    for line in evidence.splitlines():
+        if "|" not in line:
+            header = []
+            continue
+        cells = [part.strip().strip("*").strip() for part in line.strip().strip("|").split("|")]
+        labels = [cell.casefold() for cell in cells]
+        if "baseline" in labels or "baseline score" in labels:
+            header = labels
+            continue
+        if len(header) != len(cells) or not {benchmark.dataset.casefold(), benchmark.metric.casefold()} <= set(labels):
+            continue
+        own = [cell for key, cell in zip(header, cells) if key in {"ours", "our model", "score"}]
+        if own != [benchmark.score]:
+            continue
+        for key, value in zip(header, cells):
+            if key in {"baseline", "baseline score"} and re.fullmatch(r"[+-]?\d+(?:\.\d+)?%?", value):
+                yield value
+
+
+def explicit_baseline(benchmark, evidence):
+    # Only recover a labeled score on the same line as this dataset, metric and result.
+    label = re.compile(r"\b(?:baseline|previous best)\s*(?:score(?:\s+of)?|was|of|[:=])?\s+"
+                       r"(?P<value>[+-]?\d+(?:\.\d+)?%?)(?=\s|[,;.)]|$)", re.I)
+    result = re.compile(r"(?<![\d.])" + re.escape(benchmark.score) + r"(?!\d|\.\d)", re.I)
+    scores = set(table_baselines(benchmark, evidence))
+    for line in evidence.splitlines():
+        if len(line) > 600 or not result.search(line):
+            continue
+        if all(re.search(r"(?<!\w)" + re.escape(value) + r"(?!\w)", line, re.I)
+               for value in (benchmark.dataset, benchmark.metric)):
+            scores.update(match["value"] for match in label.finditer(line))
+    return scores.pop() if len(scores) == 1 else None
+
+
 def evidence_context(raw_text, sections):
     """Reserve space for evidence anywhere in long PDFs, including inline tables."""
     samples = []
@@ -117,15 +186,13 @@ def evidence_context(raw_text, sections):
         priority = 0 if _EVIDENCE.search(title) else 1 if re.search("method|conclusion", title, re.I) else 2
         samples.append((priority, f"{title}\n{content[:1600] if len(content) > 2400 else content}\n{content[-800:] if len(content) > 2400 else ''}"))
     source = raw_text or "\n".join(piece for _, piece in samples)
-    snippets, end = [], 0
-    for match in _EVIDENCE.finditer(source):
-        if match.start() >= end:
-            end = match.end() + 850
-            snippets.append(source[max(0, match.start()-200):end])
-    # Spread the evidence budget across the paper (captions often occur late).
-    selected = [snippets[i * (len(snippets)-1) // 9] for i in range(10)] if len(snippets) > 10 else snippets
+    # Reserve independent budgets so long introductions or dense results cannot crowd out training details.
+    training = evidence_windows(source, _TRAINING, 5, 220, 950)
+    comparisons = evidence_windows(source, _COMPARISON, 4, 480, 1150)
+    results = evidence_windows(source, _EVIDENCE, 6, 200, 780)
     ordered = "\n".join(piece for _, piece in sorted(samples, key=lambda pair: pair[0]))
-    return "\n\n".join([ordered[:12500], "\n".join(selected)[:11500], source[:3000], source[-2500:]])[:30000]
+    return "\n\n".join((training[:6000], comparisons[:6600], results[:6000],
+                        ordered[:6900], source[:2300], source[-2100:]))[:30000]
 
 
 class PaperInsightsExtractor:
@@ -169,6 +236,13 @@ class PaperInsightsExtractor:
             "Keep the triage concise enough for a 30-second research decision. Extract benchmarks only "
             "where supported by tables, captions, inline prose or evaluation sections. Include named benchmark/dataset, "
             "task, metric, exact score and units, plus an explicitly reported comparison baseline when present. "
+            "Read the comparison rows AND column headings. Copy the baseline score for the same dataset, "
+            "split and metric; use null if the pairing is ambiguous. Never derive a score from a delta. "
+            "Fill reproducibility_specs independently: copy dataset names, compute_hardware including device count, "
+            "model_parameters including base/large variants, and named hyperparameters with their stated values. "
+            "Quote literal source phrases; separate disjoint hardware or parameter phrases with semicolons. "
+            "Only include experimental settings used by the authors. Expand author macros to standard KaTeX "
+            "in both latex and symbol fields. "
             "Keep distinct datasets and metrics separate. Theoretical work can have zero benchmarks. "
             "Return 3-6 canonical technical methods or architectures introduced or used by the paper. "
             "For each benchmark, provide numeric_value when its score is numeric and set higher_is_better "
@@ -213,6 +287,8 @@ class PaperInsightsExtractor:
         numbers = re.compile(r"(?<!\d)[+-]?\d+(?:\.\d+)?")
         supported = set(numbers.findall((abstract[:6000] + bounded_text).replace(",", "")))
         for benchmark in generated.benchmarks:
+            if not benchmark.baseline_score:
+                benchmark.baseline_score = explicit_baseline(benchmark, abstract + "\n" + bounded_text)
             for value in (benchmark.score, benchmark.baseline_score or ""):
                 if not set(numbers.findall(value.replace(",", ""))) <= supported:
                     raise ValueError("Benchmark value missing from supplied evidence")
@@ -222,6 +298,24 @@ class PaperInsightsExtractor:
                 raise ValueError("Benchmark numeric_value does not match the reported score")
             if not all(field.strip() for field in (benchmark.task, benchmark.dataset, benchmark.metric, benchmark.score)):
                 raise ValueError("Incomplete benchmark")
+        specs = generated.reproducibility_specs
+        evidence = " ".join((abstract[:6000] + " " + bounded_text).casefold().split())
+
+        def quoted(value):
+            return bool(value.strip()) and " ".join(value.casefold().split()) in evidence
+
+        specs.datasets = [dataset for dataset in specs.datasets if quoted(dataset)]
+        for field in ("compute_hardware", "model_parameters"):
+            value = getattr(specs, field)
+            if value:
+                phrases = [part.strip() for part in value.split(";") if quoted(part)]
+                setattr(specs, field, "; ".join(phrases) or None)
+        if not specs.compute_hardware:
+            specs.compute_hardware = unique_quote(_DEVICE, bounded_text)
+        if not specs.model_parameters:
+            specs.model_parameters = unique_quote(_PARAMETERS, bounded_text)
+        specs.hyperparameters = {key: value for key, value in specs.hyperparameters.items()
+                                 if quoted(key.replace("_", " ")) and quoted(value)}
         return PaperInsightsData(
             **generated.model_dump(),
             code_repositories=[repository.model_dump() for repository in repositories],

@@ -113,17 +113,53 @@ async def test_foreign_search_hits_are_discarded_and_no_global_fallback_occurs()
 
 
 @pytest.mark.asyncio
-async def test_invalid_references_are_removed_and_unknown_fields_remain_explicit():
-    service, _, _, _, _, ollama = make_service()
-    ollama.generate.return_value = {"response": json.dumps(generated_brief(valid_ref=False))}
+async def test_invalid_references_reject_brief_and_skip_credit(monkeypatch):
+    from contextlib import contextmanager
+    from src import dependencies
 
-    result = await service.generate(ARXIV_ID, PaperDeepDiveRequest(use_hybrid=False))
+    service, _, repo, _, _, llm = make_service()
+    llm.generate.return_value = {"response": json.dumps(generated_brief(valid_ref=False))}
+    monkeypatch.setattr(dependencies, "get_database", MagicMock())
+    monkeypatch.setattr(dependencies, "_available_credit", MagicMock())
+    debit = MagicMock()
+    monkeypatch.setattr(dependencies, "deduct_user_credit", debit)
+    with pytest.raises(PaperDeepDiveGenerationUnavailableError):
+        with contextmanager(dependencies.consume_user_credit)(MagicMock(), MagicMock()):
+            await service.generate(ARXIV_ID, PaperDeepDiveRequest())
+    debit.assert_not_called()
+    repo.save.assert_not_called()
 
-    assert result.brief.evidence_references == []
-    assert any("removed" in gap for gap in result.brief.information_gaps)
-    assert any("No valid supporting" in gap for gap in result.brief.information_gaps)
-    assert result.brief.experimental_results.startswith("Unavailable")
-    assert result.brief.implementation_details.startswith("Unavailable")
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [{}, {"properties": {"executive_summary": {}}},
+                                 {"executive_summary": "Unavailable", "evidence_references": []},
+                                 {**generated_brief(), "executive_summary": "Unavailable"},
+                                 {**generated_brief(), "evidence_references": []}])
+async def test_degraded_cache_and_generation_are_rejected(bad):
+    service, _, repo, _, _, llm = make_service(existing_brief=SimpleNamespace(content=bad))
+    llm.generate.return_value = {"response": bad}
+    with pytest.raises(PaperDeepDiveGenerationUnavailableError):
+        await service.generate(ARXIV_ID, PaperDeepDiveRequest())
+    repo.save.assert_not_called()
+    llm.generate.return_value = {"response": generated_brief()}
+    assert not (await service.generate(ARXIV_ID, PaperDeepDiveRequest())).cached
+    repo.save.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_nova_fenced_brief_uses_source_ids_sections_and_whitespace():
+    service, _, repo, _, _, llm = make_service()
+    data = generated_brief()
+    data["evidence_references"][0].update(chunk_id="E1", section_name="Methods",
+                                          excerpt=EXCERPT.replace("uses attention", "uses  attention"))
+    llm.generate.return_value = {"response": "```json\n" + json.dumps({"brief": data}) + "\n```"}
+    result = await service.generate(ARXIV_ID, PaperDeepDiveRequest())
+    assert result.brief.executive_summary == data["executive_summary"]
+    ref, = result.brief.evidence_references
+    assert (ref.chunk_id, ref.section_name, ref.excerpt) == ("chunk-1", "Method", EXCERPT)
+    chunk, = result.evidence_chunks
+    assert chunk.chunk_id == ref.chunk_id and ref.excerpt in chunk.chunk_text
+    assert repo.save.call_args.kwargs["content"]["evidence_references"] == [ref.model_dump()]
 
 
 @pytest.mark.asyncio
@@ -174,3 +210,27 @@ async def test_missing_and_unprepared_papers_are_distinct():
     unprepared, repo, *_ = make_service(raw_text=None)
     with pytest.raises(PaperDeepDiveNotPreparedError):
         await unprepared.generate(ARXIV_ID, PaperDeepDiveRequest())
+
+
+@pytest.mark.asyncio
+async def test_nova_converse_content_blocks_reach_brief_parser(monkeypatch):
+    from src.config import Settings
+    from src.services.llm.bedrock import BedrockClient
+
+    for key, value in {"AWS_ACCESS_KEY_ID": "test", "AWS_SECRET_ACCESS_KEY": "test",
+                       "AWS_EC2_METADATA_DISABLED": "true", "AWS_DEFAULT_REGION": "us-east-1"}.items():
+        monkeypatch.setenv(key, value)
+    client = BedrockClient(Settings())
+    sdk = client.get_langchain_model().model.client
+    sdk_call = MagicMock(return_value={
+        "output": {"message": {"role": "assistant", "content": [
+            {"text": "\x60\x60\x60json\n"}, {"text": json.dumps(generated_brief()) + "\n\x60\x60\x60"}]}},
+        "stopReason": "end_turn", "usage": {"inputTokens": 150, "outputTokens": 100, "totalTokens": 250},
+    })
+    monkeypatch.setattr(sdk, "converse", sdk_call)
+    service, _, repo, *_ = make_service()
+    service.ollama_client = client
+    result = await service.generate(ARXIV_ID, PaperDeepDiveRequest())
+    assert result.brief.evidence_references[0].excerpt == EXCERPT
+    assert sdk_call.call_args.kwargs["modelId"] == client.default_model
+    repo.save.assert_called_once()

@@ -62,6 +62,12 @@ class PaperBriefContent(BaseModel):
         return value
 
 
+class DeepDiveSourceChunk(BaseModel):
+    chunk_id: str
+    section_name: str
+    chunk_text: str
+
+
 class PaperDeepDiveResponse(BaseModel):
     arxiv_id: str
     source_url: str
@@ -70,4 +76,5 @@ class PaperDeepDiveResponse(BaseModel):
     retrieval_mode: Literal["bm25", "hybrid"]
     chunks_used: int = Field(ge=1)
     cached: bool
+    evidence_chunks: list[DeepDiveSourceChunk] = Field(default_factory=list)
     brief: PaperBriefContent

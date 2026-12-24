@@ -228,7 +228,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const [askTurns, setAskTurns] = useState<AskTurn[]>([]);
   const [askLoading, setAskLoading] = useState(false);
 
-  const [chunkHits, setChunkHits] = useState<SearchHit[]>([]);
+  const [searchHits, setChunkHits] = useState<SearchHit[]>([]);
   const [chunksLoading, setChunksLoading] = useState(false);
   const [chunksError, setChunksError] = useState<string | null>(null);
   const [relatedHits, setRelatedHits] = useState<SearchHit[]>([]);
@@ -239,6 +239,12 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const evidenceButtonId = useRef("");
   const askEndRef = useRef<HTMLDivElement | null>(null);
   const highlightTimeoutRef = useRef<number | null>(null);
+
+  const chunkHits = useMemo(() => {
+    const cited = (brief?.arxiv_id === paper?.arxiv_id ? brief?.evidence_chunks : undefined) ?? [];
+    const ids = new Set(cited.map((chunk) => chunk.chunk_id));
+    return [...cited, ...searchHits.filter((hit) => !hit.chunk_id || !ids.has(hit.chunk_id))];
+  }, [brief, paper?.arxiv_id, searchHits]);
 
   const sections = useMemo(
     () => parseSections(paper?.sections),
@@ -566,19 +572,13 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   ) {
     const excerptNeedle = normalizeText(reference.excerpt).slice(0, 90);
     const sectionName = reference.section_name ?? reference.section_title ?? "";
-    const chunkIndex = chunkHits.findIndex(
-      (hit) =>
-        (reference.chunk_id && hit.chunk_id === reference.chunk_id) ||
-        (hit.chunk_text &&
-          excerptNeedle.length > 20 &&
-          normalizeText(hit.chunk_text).includes(excerptNeedle)),
-    );
-    const sectionIndex = sections.findIndex(
-      (section) =>
-        (sectionName &&
-          normalizeText(section.title) === normalizeText(sectionName)) ||
-        (excerptNeedle.length > 20 &&
-          normalizeText(section.content).includes(excerptNeedle)),
+    const exactChunk = chunkHits.findIndex((hit) => reference.chunk_id && hit.chunk_id === reference.chunk_id);
+    const containsExcerpt = (text?: string | null) =>
+      Boolean(text && excerptNeedle && normalizeText(text).includes(excerptNeedle));
+    const chunkIndex = exactChunk >= 0 ? exactChunk : chunkHits.findIndex((hit) => containsExcerpt(hit.chunk_text));
+    const matchingSection = sections.findIndex((section) => containsExcerpt(section.content));
+    const sectionIndex = matchingSection >= 0 ? matchingSection : sections.findIndex(
+      (section) => sectionName && normalizeText(section.title) === normalizeText(sectionName),
     );
 
     const rawMatch =
@@ -1264,7 +1264,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                         tabIndex={-1}
                       >
                         <summary>Source excerpts ({chunkHits.length})</summary>
-                        {chunksLoading ? (
+                        {chunksLoading && !chunkHits.length ? (
                           <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-100 p-4">
                             <ProgressList
                               steps={[
@@ -1280,7 +1280,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                               ]}
                             />
                           </div>
-                        ) : chunksError ? (
+                        ) : chunksError && !chunkHits.length ? (
                           <ErrorBanner
                             title="Indexed chunks could not be loaded"
                             message={chunksError}
@@ -1591,7 +1591,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                               {brief.brief.evidence_references.map(
                                 (reference, index) => (
                                   <button
-                                    key={reference.chunk_id}
+                                    key={`${reference.chunk_id}-${index}`}
                                     id={`brief-evidence-${index}`}
                                     type="button"
                                     onClick={(event) =>

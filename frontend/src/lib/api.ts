@@ -322,6 +322,7 @@ export interface PaperBrief {
 }
 
 export interface DeepDiveResponse {
+  evidence_chunks?: Array<{ chunk_id: string; section_name: string; chunk_text: string }>;
   arxiv_id: string;
   source_url: string;
   model: string;

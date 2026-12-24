@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -19,12 +20,31 @@ from src.schema.api.deep_dive import (
 )
 
 logger = logging.getLogger(__name__)
-PROMPT_VERSION = "paper-deep-dive-v1"
+PROMPT_VERSION = "paper-deep-dive-v2"
 UNAVAILABLE = "Unavailable from the retrieved paper evidence."
 EVIDENCE_QUERY = (
     "paper problem statement contributions methodology method architecture algorithm training approach "
     "experiments datasets baselines metrics results limitations implementation code"
 )
+
+
+def generation_schema():
+    schema = PaperBriefContent.model_json_schema()
+    schema["required"] = list(schema["properties"])
+    for field in schema["properties"].values():
+        field.pop("default", None)
+    return schema
+
+
+def parse_brief(value):
+    if isinstance(value, str):
+        fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", value.strip(), re.I | re.S)
+        value = json.loads(fenced.group(1) if fenced else value)
+    if isinstance(value, dict) and set(value) == {"brief"}:
+        value = value["brief"]
+    if not isinstance(value, dict) or not PaperBriefContent.model_fields.keys() <= value.keys():
+        raise ValueError("Expected a populated brief object")
+    return PaperBriefContent.model_validate(value)
 
 
 class PaperDeepDiveNotFoundError(Exception):
@@ -142,9 +162,9 @@ class PaperDeepDiveService:
             raise PaperDeepDivePersistenceError("Could not read stored Deep Dive brief") from exc
         if cached is not None:
             try:
-                brief = PaperBriefContent.model_validate(cached.content)
+                brief = parse_brief(cached.content)
                 brief = self._validate_references(brief, contexts)
-                return self._response(arxiv_id, model, retrieval_mode, brief, len(contexts), True)
+                return self._response(arxiv_id, model, retrieval_mode, brief, contexts, True)
             except (ValidationError, TypeError, ValueError):
                 # Invalid/incompatible stored JSON is not treated as a successful cache hit.
                 logger.warning("Ignoring invalid stored Deep Dive for %s", arxiv_id)
@@ -155,28 +175,29 @@ class PaperDeepDiveService:
                     model=model,
                     prompt=prompt,
                     stream=False,
-                    format=PaperBriefContent.model_json_schema(),
+                    format=generation_schema(),
                     options={"temperature": 0},
                 ),
                 timeout=getattr(self.settings.deep_dive, "generation_timeout_seconds", 75),
             )
             raw_output = response.get("response") if response else None
             if not raw_output:
-                raise ValueError("Ollama returned no structured response")
-            brief = PaperBriefContent.model_validate_json(raw_output)
+                raise ValueError("Provider returned no structured response")
+            brief = parse_brief(raw_output)
             brief = self._validate_references(brief, contexts)
         except asyncio.TimeoutError as exc:
             raise PaperDeepDiveGenerationTimeoutError(
                 "Structured paper brief generation exceeded its time limit"
             ) from exc
         except Exception as exc:
+            logger.warning("Deep Dive generation rejected for %s (%s)", arxiv_id, type(exc).__name__)
             raise PaperDeepDiveGenerationUnavailableError("Could not generate a valid structured paper brief") from exc
 
         try:
             self.brief_repository.save(content=brief.model_dump(mode="json"), **cache_args)
         except Exception as exc:
             raise PaperDeepDivePersistenceError("Brief generated, but could not be persisted") from exc
-        return self._response(arxiv_id, model, retrieval_mode, brief, len(contexts), False)
+        return self._response(arxiv_id, model, retrieval_mode, brief, contexts, False)
 
     def _build_bounded_prompt(self, arxiv_id: str, hits: list[dict[str, Any]]) -> tuple[list[dict[str, str]], str]:
         max_chars = self.settings.deep_dive.max_prompt_chars
@@ -184,23 +205,28 @@ class PaperDeepDiveService:
         system = (
             "Create a structured research brief using ONLY the exact paper excerpts below. "
             f"The selected paper is arXiv:{arxiv_id}. Never use outside knowledge, other papers, or guesses. "
-            "Use the exact unavailable phrase when the excerpts do not establish a field. "
+            "Return a populated JSON instance, with all fields at the top level. Never return the schema. "
+            f"For an unsupported scalar use {UNAVAILABLE!r}; use [] for an unsupported list. "
+            "Summarize what the excerpts establish. For evidence_references, copy the supplied E-number "
+            "into chunk_id and quote a short contiguous passage verbatim in excerpt. "
             "Do not invent benchmark numbers, code URLs, dependencies, hardware, compute needs, or limitations. "
             "Keep author-stated limitations separate from your cautious inferred caveats. Engineering takeaways "
             "must label each item as reported_fact or engineering_inference. Cite evidence only with supplied "
             "chunk_id values and exact supporting excerpt text; do not invent page numbers. Return JSON matching schema.\n\n"
-            "Required output schema:\n" + json.dumps(PaperBriefContent.model_json_schema(), ensure_ascii=False)
+            "Required output schema:\n" + json.dumps(generation_schema(), ensure_ascii=False)
             + "\n\nEvidence excerpts:\n"
         )
         remaining = max_chars - len(system)
         contexts: list[dict[str, str]] = []
-        for hit in hits:
+        for index, hit in enumerate(hits):
             if remaining <= 100:
                 break
             chunk_text = str(hit["chunk_text"])[:max_chunk_chars]
             section_name = str(hit.get("section_title") or "")
-            prefix = f"\n[chunk_id={hit['chunk_id']}; section={section_name or 'unavailable'}]\n"
-            available = remaining - len(prefix)
+            prefix = f"\n[E{len(contexts) + 1}; chunk_id={hit['chunk_id']}; section={section_name or 'unavailable'}]\n"
+            available = remaining // (len(hits) - index) - len(prefix) - 1
+            if available <= 0:
+                continue
             excerpt = chunk_text[:min(len(chunk_text), available)]
             if not excerpt.strip():
                 continue
@@ -218,25 +244,38 @@ class PaperDeepDiveService:
     @staticmethod
     def _validate_references(brief: PaperBriefContent, contexts: list[dict[str, str]]) -> PaperBriefContent:
         by_id = {context["chunk_id"]: context for context in contexts}
+        aliases = {f"E{i}": item for i, item in enumerate(contexts, 1)}
         valid_refs: list[DeepDiveEvidenceReference] = []
         removed = False
         for reference in brief.evidence_references:
-            context = by_id.get(reference.chunk_id)
-            if (
-                context is None
-                or not reference.excerpt.strip()
-                or reference.excerpt not in context["chunk_text"]
-                or (reference.section_name and context["section_name"] and reference.section_name != context["section_name"])
-            ):
+            key = reference.chunk_id.strip()
+            context = by_id.get(key) or aliases.get(key)
+            words = reference.excerpt.strip().split()
+            if not context or not words:
                 removed = True
                 continue
-            valid_refs.append(
-                DeepDiveEvidenceReference(
-                    chunk_id=reference.chunk_id,
-                    section_name=context["section_name"] or None,
-                    excerpt=reference.excerpt,
-                )
+            pattern = r"\s+".join(re.escape(word) for word in words)
+            match = re.search(pattern, context["chunk_text"])
+            if not match or len(match.group()) > 1000:
+                removed = True
+                continue
+            valid_refs.append(DeepDiveEvidenceReference(
+                chunk_id=context["chunk_id"], section_name=context["section_name"] or None,
+                excerpt=match.group(),
+            ))
+
+        def substantive(text):
+            return text.strip().casefold().rstrip(".") not in {
+                "", UNAVAILABLE.casefold().rstrip("."), "unavailable", "unknown", "n/a", "not available",
+                "not reported", "not specified", "not provided", "insufficient evidence"
+            }
+
+        if not valid_refs or not substantive(brief.executive_summary) or not any(
+            substantive(value) for value in (
+                brief.methodology, brief.experimental_results, *brief.key_contributions
             )
+        ):
+            raise ValueError("Brief lacks substantive sections or verified supporting excerpts")
         gaps = list(brief.information_gaps)
         required_scalars = (
             brief.executive_summary,
@@ -256,19 +295,19 @@ class PaperDeepDiveService:
             gaps.append("One or more requested brief sections were unavailable from the retrieved evidence.")
         if removed:
             gaps.append("Some generated evidence references did not match retrieved excerpts and were removed.")
-        if not valid_refs:
-            gaps.append("No valid supporting excerpt references were returned by the model.")
         return brief.model_copy(update={"evidence_references": valid_refs, "information_gaps": list(dict.fromkeys(gaps))})
 
     @staticmethod
-    def _response(arxiv_id, model, mode, brief, count, cached):
+    def _response(arxiv_id, model, mode, brief, contexts, cached):
+        cited = {ref.chunk_id for ref in brief.evidence_references}
         return PaperDeepDiveResponse(
             arxiv_id=arxiv_id,
             source_url=f"https://arxiv.org/pdf/{quote(arxiv_id, safe='/.')}.pdf",
             model=model,
             prompt_version=PROMPT_VERSION,
             retrieval_mode=mode,
-            chunks_used=count,
+            chunks_used=len(contexts),
+            evidence_chunks=[item for item in contexts if item["chunk_id"] in cited],
             cached=cached,
             brief=brief,
         )

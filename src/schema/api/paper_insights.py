@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+from src.schema.latex import normalize_equation
+
 
 class PaperTriage(BaseModel):
     problem: str = ""
@@ -92,12 +94,16 @@ class EquationSymbol(BaseModel):
     symbol: str
     meaning: str
 
+    _normalize_symbol = field_validator("symbol")(normalize_equation)
+
 
 class KeyEquation(BaseModel):
     latex: str
     name: str
     explanation: str
     symbols: list[EquationSymbol] = Field(default_factory=list)
+
+    _normalize_latex = field_validator("latex")(normalize_equation)
 
 
 class HuggingFaceLink(BaseModel):
