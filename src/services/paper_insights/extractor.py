@@ -10,11 +10,14 @@ import httpx
 from pydantic import ValidationError
 
 from src.schema.api.paper_insights import (
+    BenchmarkInsight,
     CodeRepositoryInsight,
     GeneratedPaperInsights,
     HuggingFaceLink,
     PaperInsightsData,
 )
+
+from .benchmark_scores import ScoreEvidence
 
 logger = logging.getLogger(__name__)
 
@@ -268,12 +271,13 @@ class PaperInsightsExtractor:
             )
             self.last_usage = (response.get("usage_metadata") or {}) if isinstance(response, dict) else {}
             raw_response = response.get("response") if isinstance(response, dict) else response
-            if isinstance(raw_response, dict):
-                generated = GeneratedPaperInsights.model_validate(raw_response)
-            elif isinstance(raw_response, str):
-                generated = GeneratedPaperInsights.model_validate_json(raw_response)
-            else:
+            payload = json.loads(raw_response) if isinstance(raw_response, str) else raw_response
+            if not isinstance(payload, dict):
                 raise ValueError("LLM returned no structured paper insight response")
+            rows = payload.get("benchmarks")
+            if rows is not None and not isinstance(rows, list):
+                raise ValueError("Expected a list of benchmarks")
+            generated = GeneratedPaperInsights.model_validate({**payload, "benchmarks": []})
         except asyncio.TimeoutError:
             raise
         except (ValidationError, ValueError):
@@ -284,20 +288,23 @@ class PaperInsightsExtractor:
 
         if not any((generated.triage.problem.strip(), generated.triage.core_delta.strip(), generated.triage.main_result.strip())):
             raise ValueError("Insight output has no substantive triage")
-        numbers = re.compile(r"(?<!\d)[+-]?\d+(?:\.\d+)?")
-        supported = set(numbers.findall((abstract[:6000] + bounded_text).replace(",", "")))
-        for benchmark in generated.benchmarks:
-            if not benchmark.baseline_score:
-                benchmark.baseline_score = explicit_baseline(benchmark, abstract + "\n" + bounded_text)
-            for value in (benchmark.score, benchmark.baseline_score or ""):
-                if not set(numbers.findall(value.replace(",", ""))) <= supported:
-                    raise ValueError("Benchmark value missing from supplied evidence")
-            if benchmark.numeric_value is not None and benchmark.numeric_value not in {
-                float(value) for value in numbers.findall(benchmark.score.replace(",", ""))
-            }:
-                raise ValueError("Benchmark numeric_value does not match the reported score")
-            if not all(field.strip() for field in (benchmark.task, benchmark.dataset, benchmark.metric, benchmark.score)):
-                raise ValueError("Incomplete benchmark")
+        source = abstract[:6000] + "\n" + bounded_text
+        scores = ScoreEvidence(source)
+        for index, raw in enumerate(rows or [], 1):
+            try:
+                benchmark = BenchmarkInsight.model_validate(raw)
+                if not benchmark.baseline_score:
+                    benchmark.baseline_score = explicit_baseline(benchmark, source)
+                scores.validate(benchmark)
+            except ValidationError as exc:
+                reason = exc.errors(include_input=False)[0]
+                logger.warning("Dropping benchmark %d for %r: %s at %s", index, title[:120],
+                               reason["type"], reason["loc"])
+                continue
+            except ValueError as exc:
+                logger.warning("Dropping benchmark %d for %r: %s", index, title[:120], exc)
+                continue
+            generated.benchmarks.append(benchmark)
         specs = generated.reproducibility_specs
         evidence = " ".join((abstract[:6000] + " " + bounded_text).casefold().split())
 

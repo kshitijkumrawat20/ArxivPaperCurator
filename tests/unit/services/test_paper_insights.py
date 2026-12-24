@@ -183,3 +183,49 @@ def test_table_baseline_requires_unambiguous_matching_row():
     table += "| A | recall | 70.3 | 75.2 |\n"
     assert explicit_baseline(benchmark, table) == "70.3"
     assert explicit_baseline(benchmark, table + "| A | recall | 61.2 | 75.2 |") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("source", "score", "numeric", "expected"), [
+    ("94.20%", "94.2%", 0.942, 94.2),
+    ("94.20%", "0.9420", 94.2, 0.942),
+    ("0.942", "94.20%", None, 94.2),
+    ("94.20 ± 0.30%", "94.2% +/- 0.3%", None, 94.2),
+    (r"0.942 \pm 0.003", "94.2 ± 0.3%", 0.942, 94.2),
+    ("−0.0200", "-0.02", None, -0.02),
+])
+async def test_benchmark_measurement_normalization(source, score, numeric, expected):
+    payload = generated_payload()
+    payload["benchmarks"] = [dict(task="retrieval", dataset="A", metric="recall", score=score, numeric_value=numeric)]
+    llm = AsyncMock()
+    llm.generate.return_value = {"response": json.dumps(payload)}
+    insights = await PaperInsightsExtractor(llm, github_enrichment=False).extract(
+        title="Evaluation", abstract=f"Recall on A was {source}."
+    )
+    row, = insights.benchmarks
+    assert row.numeric_value == expected
+    assert row.score == score
+
+
+@pytest.mark.asyncio
+async def test_drop_only_invalid_rows_and_preserve_insight(caplog):
+    good = dict(task="retrieval", dataset="Dataset A", metric="recall", score="94.2%", baseline_score="90.00%")
+    payload = generated_payload()
+    payload["key_equations"] = [dict(name="identity", latex="x=x", explanation="Identity", symbols=[])]
+    payload["benchmarks"] = [
+        {**good, "score": "99%"}, good, {**good, "numeric_value": 12},
+        {**good, "score": "94.2 ± 0.2%"}, {**good, "baseline_score": "98.2%"}, {"dataset": "incomplete"},
+        {**good, "score": "80 ± 0.003%"},
+    ]
+    llm = AsyncMock()
+    llm.generate.return_value = {"response": payload}
+    result = await PaperInsightsExtractor(llm, github_enrichment=False).extract(
+        title="Results", abstract="Dataset A recall was 94.2%, versus 90%. Other tests reported 0.2% and 0.80 ± 0.003."
+    )
+    benchmark, = result.benchmarks
+    assert (benchmark.score, benchmark.baseline_score, benchmark.numeric_value) == ("94.2%", "90.00%", 94.2)
+    assert result.triage.model_dump() == payload["triage"]
+    assert result.methods == payload["methods"]
+    assert result.key_equations[0].latex == "x=x"
+    assert result.reproducibility_specs.datasets == ["Dataset A"]
+    assert sum("Dropping benchmark" in record.message for record in caplog.records) == 6

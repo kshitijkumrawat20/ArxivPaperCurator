@@ -111,11 +111,12 @@ async def test_evidence_and_resumable_backfill():
     assert (await run(engine, extractor, dry_run=False, **args))["attempted"] == 0
     result["benchmarks"][0]["score"] = "97.6%"
     args["job"] = "two"
-    assert (await run(engine, extractor, dry_run=False, **args))["errors"] == 1
-    with Session(engine) as db:
-        assert db.query(PaperInsight).one().benchmarks[0]["score"] == "89.4%"
-    result["benchmarks"] = []
     assert (await run(engine, extractor, dry_run=False, **args))["saved"] == 1
+    with Session(engine) as db:
+        record = db.query(PaperInsight).one()
+        assert record.benchmarks == []
+        assert record.triage["problem"] == "Improve recall"
+    assert llm.generate.await_count == 2
     assert (await run(engine, extractor, dry_run=False, **args))["attempted"] == 0
     engine.dispose()
 
