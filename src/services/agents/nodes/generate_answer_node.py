@@ -4,6 +4,7 @@ from typing import Dict , List
 from langgraph.runtime import Runtime 
 from langchain_core.messages import AIMessage
 from langgraph.runtime import Runtime 
+from src.services.streaming import streamed_content_to_text
 from ..context import Context 
 from ..prompts import GENERATE_ANSWER_PROMPT
 from ..state import AgentState
@@ -70,57 +71,43 @@ async def ainvoke_generate_answer_step(
         except Exception as e: 
             logger.warning(f"Failed to create span for generate_answer node: {e}")
         
-        try:
-            # Create answer generation prompt from tempelate 
-            answer_prompt = GENERATE_ANSWER_PROMPT.format(
-                context = context, 
-                question = question, 
+    try:
+        # Build the answer prompt
+        answer_prompt = GENERATE_ANSWER_PROMPT.format(
+            context = context,
+            question = question,
+        )
+
+        # Get LLM from runtime context
+        llm = runtime.context.ollama_client.get_langchain_model(
+            model = runtime.context.model_name,
+            temperature = runtime.context.temperature,
+        )
+
+        # Invoke LLM for answer generation
+        logger.info("Invoking LLM for answer generation")
+        response = await llm.ainvoke(answer_prompt)
+
+        # Extract content from response
+        answer = streamed_content_to_text(response.content)
+        if not answer.strip():
+            raise ValueError("Generation returned an empty answer")
+        logger.info(f"Generated answer of length {len(answer)} characters")
+
+        # update span with successful result
+        if span:
+            execution_time = (time.time() - start_time) * 1000
+            runtime.context.langfuse_tracer.end_span(
+                span,
+                output = {
+                    "answer_length" : len(answer),
+                    "sources_used" : sources_count,
+                },
+                metadata = {"execution_time_ms": execution_time, "context_length": len(context)},
+
             )
+    except Exception:
+        logger.exception("LLM generate_answer step failed")
+        raise
 
-            # Get LLM from runtime context 
-            llm = runtime.context.ollama_client.get_langchain_model(
-                model = runtime.context.model_name, 
-                temperature = runtime.context.temperature,
-            )
-
-            # Invoke LLM for answer generation 
-            logger.info("Invoking LLM for answer generation")
-            response = await llm.ainvoke(answer_prompt)
-
-            # Extract content from response 
-            answer = response.content if hasattr(response, 'content') else str(response)
-            logger.info(f"Generated answer of length {len(answer)} characters")
-
-            # update span with successful result 
-            if span: 
-                execution_time = (time.time() - start_time) * 1000
-                runtime.context.langfuse_tracer.end_span(
-                    span, 
-                    output = { 
-                        "answer_length" : len(answer), 
-                        "sources_used" : sources_count,
-                    },
-                    metadata = {"execution_time_ms": execution_time, "context_length": len(context)},
-
-                )
-        except Exception as e:
-            logger.error(f"LLM answer generation failed : {e}, falling back to error messages")
-
-            # fallback to error message if LLM fails 
-            answer = f"I apologize, but i encountered an error while generating the answer : {str(e)}\n\nPlease try again or rephrase your question."
-
-            # Update span with error
-            if span:
-                execution_time = (time.time() - start_time) * 1000
-                runtime.context.langfuse_tracer.update_span(
-                    span,
-                    output={"error": str(e), "fallback": True},
-                    metadata={"execution_time_ms": execution_time},
-                    level="ERROR",
-                )
-                runtime.context.langfuse_tracer.end_span(span)
-
-        return {"messages": [AIMessage(content=answer)]}
-
-
-    
+    return {"messages": [AIMessage(content=answer)]}

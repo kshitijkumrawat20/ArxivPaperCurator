@@ -59,7 +59,7 @@ def make_service(*, hits=None, raw_text="full text", existing_brief=None, genera
     embeddings.embed_query = AsyncMock(return_value=[0.1, 0.2])
     ollama = MagicMock()
     ollama.generate = AsyncMock(return_value={"response": json.dumps(generated_brief())})
-    settings = SimpleNamespace(deep_dive=SimpleNamespace(
+    settings = SimpleNamespace(selected_llm_model="configured-model", deep_dive=SimpleNamespace(
         max_chunks=10,
         max_prompt_chars=12000,
         max_chunk_chars=5000,
@@ -81,7 +81,7 @@ async def test_retrieval_and_generation_are_exact_paper_scoped_and_structured():
     assert opensearch.search_unified.call_args.kwargs["size"] == 4
     assert opensearch.search_unified.call_args.kwargs["use_hybrid"] is True
     embeddings.embed_query.assert_awaited_once()
-    assert ollama.generate.call_args.kwargs["model"] == "model-x"
+    assert ollama.generate.call_args.kwargs["model"] == "configured-model"
     assert ollama.generate.call_args.kwargs["format"]
     assert result.retrieval_mode == "hybrid"
     assert result.brief.evidence_references[0].chunk_id == "chunk-1"
@@ -90,7 +90,7 @@ async def test_retrieval_and_generation_are_exact_paper_scoped_and_structured():
     assert result.prompt_version == PROMPT_VERSION and result.cached is False
     cache_key = brief_repo.get_compatible.call_args.kwargs
     assert cache_key["arxiv_id"] == ARXIV_ID
-    assert cache_key["model"] == "model-x"
+    assert cache_key["model"] == "configured-model"
     assert cache_key["prompt_version"] == PROMPT_VERSION
     assert cache_key["retrieval_mode"] == "hybrid" and cache_key["top_k"] == 4
     assert len(cache_key["evidence_hash"]) == 64

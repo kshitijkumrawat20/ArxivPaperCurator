@@ -10,7 +10,7 @@ from src.services.agents.models import GuardrailScoring
 
 
 @pytest.fixture
-def test_service(mock_opensearch_client, mock_ollama_client, mock_jina_embeddings_client):
+def test_service():
     """Create AgenticRAGService with mocked dependencies."""
     config = GraphConfig(
         model="qwen2.5-coder:1.5b",
@@ -21,9 +21,9 @@ def test_service(mock_opensearch_client, mock_ollama_client, mock_jina_embedding
         guardrail_threshold=60,
     )
     return AgenticRAGService(
-        opensearch_client=mock_opensearch_client,
-        ollama_client=mock_ollama_client,
-        embeddings_client=mock_jina_embeddings_client,
+        opensearch_client=MagicMock(),
+        ollama_client=MagicMock(),
+        embeddings_client=MagicMock(),
         langfuse_tracer=None,
         graph_config=config,
     )

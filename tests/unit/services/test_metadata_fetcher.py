@@ -121,9 +121,10 @@ class TestMetadataFetcher:
         insight_repository = MagicMock()
         insight_repository.get_by_arxiv_id.return_value = None
 
-        with patch(
-            "src.services.metadata_fetcher.PaperInsightRepository",
-            return_value=insight_repository,
+        with (
+            patch("src.services.metadata_fetcher.PaperInsightRepository", return_value=insight_repository),
+            patch("src.services.metadata_fetcher.PaperRepository.get_by_arxiv_id",
+                  return_value=MagicMock(raw_text="stored full text", sections=[])),
         ):
             result = await metadata_fetcher.fetch_and_process_papers(
                 process_pdfs=False,

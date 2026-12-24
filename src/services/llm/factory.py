@@ -14,6 +14,11 @@ def _make_ollama_client(settings):
 @lru_cache(maxsize=1)
 def make_llm_client():
     settings = get_settings()
+    if settings.llm_provider == "bedrock":
+        from src.services.llm.bedrock import BedrockClient
+        return BedrockClient(settings)
     if settings.llm_provider == "gemini":
         return GeminiClient(settings)
-    return _make_ollama_client(settings)
+    if settings.llm_provider == "ollama":
+        return _make_ollama_client(settings)
+    raise ValueError(f"Unknown generation provider: {settings.llm_provider}")

@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from src.services.embeddings.jina_client import JinaEmbeddingsClient
+from src.services.streaming import streamed_content_to_text
 from src.services.langfuse.client import LangfuseTracer
 from src.services.ollama.client import OllamaClient
 from src.services.opensearch.client import OpenSearchClient
@@ -387,10 +388,13 @@ class AgenticRAGService:
         """Extract final answer from graph result."""
         messages = result.get("messages", [])
         if not messages:
-            return "No answer generated."
+            raise ValueError("Agent returned no answer")
 
         final_message = messages[-1]
-        return final_message.content if hasattr(final_message, "content") else str(final_message)
+        content = streamed_content_to_text(final_message.content)
+        if not content.strip() or final_message.type != "ai":
+            raise ValueError("Agent returned no final answer")
+        return content
 
     def _extract_sources(self, result: dict) -> List[dict]:
         """Extract sources from graph result."""

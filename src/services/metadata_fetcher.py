@@ -226,6 +226,11 @@ class MetadataFetcher:
                     continue
                 parsed = parsed_papers.get(paper.arxiv_id)
                 pdf_content = parsed.pdf_content if parsed else None
+                if pdf_content is None:
+                    pdf_content = PaperRepository(db_session).get_by_arxiv_id(paper.arxiv_id)
+                if not pdf_content or not (pdf_content.raw_text or pdf_content.sections):
+                    logger.info("Deferring insights for %s until full text is available", paper.arxiv_id)
+                    continue
                 insights = await self.insights_extractor.extract(
                     title=paper.title,
                     abstract=paper.abstract,
@@ -582,7 +587,7 @@ def make_metadata_fetcher(
 
     insights_extractor = PaperInsightsExtractor(
         make_llm_client(),
-        model=settings.selected_llm_model,
+        model=getattr(settings, "insight_model", settings.selected_llm_model),
         generation_timeout_seconds=settings.deep_dive.generation_timeout_seconds,
     )
 

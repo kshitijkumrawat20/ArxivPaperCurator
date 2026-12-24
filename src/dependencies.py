@@ -166,11 +166,12 @@ def ensure_user_profile(db: SQLAlchemySession, user: AuthenticatedUser) -> UserP
     return profile
 
 
-def deduct_user_credit(db: SQLAlchemySession, user: AuthenticatedUser) -> UserProfile:
+def _available_credit(db: SQLAlchemySession, user: AuthenticatedUser) -> UserProfile:
     profile = ensure_user_profile(db, user)
     profile = (
         db.query(UserProfile)
         .filter(UserProfile.user_id == user.user_id)
+        .populate_existing()
         .with_for_update()
         .one()
     )
@@ -188,6 +189,11 @@ def deduct_user_credit(db: SQLAlchemySession, user: AuthenticatedUser) -> UserPr
             },
             headers={"Retry-After": str(retry_after)},
         )
+    return profile
+
+
+def deduct_user_credit(db: SQLAlchemySession, user: AuthenticatedUser) -> UserProfile:
+    profile = _available_credit(db, user)
     profile.daily_credits_remaining -= 1
     db.commit()
     return profile
@@ -196,11 +202,15 @@ def deduct_user_credit(db: SQLAlchemySession, user: AuthenticatedUser) -> UserPr
 def consume_user_credit(
     request: Request,
     user: Annotated[AuthenticatedUser | None, Depends(get_optional_user)],
-) -> None:
-    """Charge authenticated users only; unauthenticated local use remains unchanged."""
+) -> Generator[None, None, None]:
+    """Check admission, then debit only after a valid, successful handler response."""
     if user is None:
+        yield
         return
     database = get_database(request)
+    with database.get_session() as db:
+        _available_credit(db, user)
+    yield
     with database.get_session() as db:
         deduct_user_credit(db, user)
 

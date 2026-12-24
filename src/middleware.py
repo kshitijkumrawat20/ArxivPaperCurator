@@ -115,7 +115,7 @@ def rate_limit(bucket: str):
             request.app.state.rate_limiter = limiter
 
         limit = (
-            limit_settings.paper_max_requests
+            limit_settings.browse_max_requests if bucket == "browse" else limit_settings.paper_max_requests
             if bucket == "paper"
             else limit_settings.llm_max_requests
         )

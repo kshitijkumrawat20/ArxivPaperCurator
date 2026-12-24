@@ -2,7 +2,8 @@
 
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from src.middleware import rate_limit
 from src.dependencies import OpenSearchDep, EmbeddingsDep
 from src.schema.api.search import SearchHit, SearchRequest, SearchResponse, HybridSearchRequest
 
@@ -11,7 +12,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/search", tags=["search"])
 
 
-@router.post("/", response_model=SearchResponse)
+
+@router.post("/", response_model=SearchResponse, dependencies=[Depends(rate_limit("browse"))])
 async def hybrid_search(request: HybridSearchRequest, opensearch_client: OpenSearchDep, embeddings_service: EmbeddingsDep) -> SearchResponse:
     """
     Hybrid search endpoint supporting multiple search modes.

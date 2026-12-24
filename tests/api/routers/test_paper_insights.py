@@ -119,7 +119,7 @@ async def test_concurrent_generate_requests_share_one_generation():
     )
     app.state.settings = SimpleNamespace(rate_limit=SimpleNamespace(enabled=False))
     app.state.llm_client = object()
-    paper = SimpleNamespace(title="A paper", abstract="An abstract", raw_text="", sections=[])
+    paper = SimpleNamespace(title="A paper", abstract="An abstract", raw_text="Parsed paper", sections=[])
     insights = PaperInsightsData(triage={"problem": "A problem"})
     record = SimpleNamespace(
         triage=insights.triage.model_dump(),
@@ -199,6 +199,7 @@ async def test_discover_response_uses_batch_insight_summaries():
         ],
     }
     with (
+        patch("src.routers.paper.vote_states", return_value={}),
         patch("src.routers.paper.MetadataDiscoveryService.search", return_value=search_result),
         patch(
             "src.routers.paper.PaperInsightRepository.get_summaries_by_arxiv_ids",

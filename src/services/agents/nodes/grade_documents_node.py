@@ -56,8 +56,8 @@ async def ainvoke_grade_documents_step(
                 },
             )
             logger.debug("Created langfuse span for document grading") 
-        except Exception as e: 
-            logger.warning(f"Failed to create span for grade_documents node: {e}")
+        except Exception as exc:
+            logger.warning("Could not create tracing span: %s", exc)
     if not context: 
         logger.warning("No context found, routing to rewrite_query")
 
@@ -102,17 +102,9 @@ async def ainvoke_grade_documents_step(
             score = score, 
             reasoning = grading_response.reasoning,
         )
-    except Exception as e:
-        logger.error(f"LLM grading failed: {e}, falling back to heuristic")
-
-        # Fallback to simple heuristic if LLM fails 
-        is_relevant = len(context.strip()) > 50
-        grading_result = GradingResult(
-            document_id = "retrieved_docs", 
-            is_relevant = is_relevant,
-            score = 1.0 if is_relevant else 0.0,
-            reasoning = f"Fallback heuristic(LLM failed): {'sufficient content' if is_relevant else 'insufficient content'}",
-        )
+    except Exception:
+        logger.exception("LLM grade_documents step failed")
+        raise
 
     # Determine routing 
     route = "generate_answer" if is_relevant else "rewrite_query" 

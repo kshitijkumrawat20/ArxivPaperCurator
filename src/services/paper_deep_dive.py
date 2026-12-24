@@ -73,7 +73,7 @@ class PaperDeepDiveService:
         self.settings = settings or get_settings()
 
     async def generate(self, arxiv_id: str, request: PaperDeepDiveRequest) -> PaperDeepDiveResponse:
-        model = request.model or getattr(self.settings, "selected_llm_model", "qwen2.5-coder:1.5b")
+        model = getattr(self.settings, "selected_llm_model", "qwen2.5-coder:1.5b")
         paper = self.paper_repository.get_by_arxiv_id(arxiv_id)
         if paper is None:
             raise PaperDeepDiveNotFoundError(arxiv_id)

@@ -3,8 +3,10 @@ import logging
 import time
 from typing import Dict, List
 
+from src.exception import LLMException
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
+from src.config import get_settings
 from src.dependencies import CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep
 from src.schema.api.ask import AskRequest, AskResponse
 from src.services.langfuse.tracer import RAGTracer
@@ -89,6 +91,7 @@ async def ask_question(
 ) -> AskResponse:
     """Clean RAG endpoint with essential tracing and exact match caching."""
 
+    request = request.model_copy(update={"model": get_settings().selected_llm_model})
     rag_tracer = RAGTracer(langfuse_tracer)
     start_time = time.time()
 
@@ -139,10 +142,10 @@ async def ask_question(
                 rag_tracer.end_prompt(prompt_span, final_prompt)
 
             # Generate answer
-            with rag_tracer.trace_generation(trace, request.model, final_prompt) as gen_span:
-                rag_response = await ollama_client.generate_rag_answer(query=request.query, chunks=chunks, model=request.model)
+            with rag_tracer.trace_generation(trace, get_settings().selected_llm_model, final_prompt) as gen_span:
+                rag_response = await ollama_client.generate_rag_answer(query=request.query, chunks=chunks, model=get_settings().selected_llm_model)
                 answer = rag_response.get("answer", "Unable to generate answer")
-                rag_tracer.end_generation(gen_span, answer, request.model)
+                rag_tracer.end_generation(gen_span, answer, get_settings().selected_llm_model)
 
             # Prepare response
             response = AskResponse(
@@ -166,7 +169,9 @@ async def ask_question(
 
         except Exception as e:
             logger.error(f"Error processing request: {e}")
-            raise HTTPException(status_code=500, detail=str(e))
+            if isinstance(e, LLMException):
+                raise HTTPException(status_code=503, detail="Generation is temporarily unavailable") from e
+            raise HTTPException(status_code=500, detail="Question processing failed") from e
 
 
 @stream_router.post("/stream", dependencies=[Depends(rate_limit("llm"))])
@@ -179,6 +184,8 @@ async def ask_question_stream(
     cache_client: CacheDep,
 ) -> StreamingResponse:
     """Clean streaming RAG endpoint."""
+
+    request = request.model_copy(update={"model": get_settings().selected_llm_model})
 
     async def generate_stream():
         rag_tracer = RAGTracer(langfuse_tracer)
@@ -234,10 +241,10 @@ async def ask_question_stream(
                     rag_tracer.end_prompt(prompt_span, final_prompt)
 
                 # Stream generation
-                with rag_tracer.trace_generation(trace, request.model, final_prompt) as gen_span:
+                with rag_tracer.trace_generation(trace, get_settings().selected_llm_model, final_prompt) as gen_span:
                     full_response = ""
                     async for chunk in ollama_client.generate_rag_answer_stream(
-                        query=request.query, chunks=chunks, model=request.model
+                        query=request.query, chunks=chunks, model=get_settings().selected_llm_model
                     ):
                         text_chunk = streamed_content_to_text(chunk.get("response"))
                         if text_chunk:
@@ -245,7 +252,7 @@ async def ask_question_stream(
                             yield f"data: {json.dumps({'chunk': text_chunk})}\n\n"
 
                         if chunk.get("done", False):
-                            rag_tracer.end_generation(gen_span, full_response, request.model)
+                            rag_tracer.end_generation(gen_span, full_response, get_settings().selected_llm_model)
                             yield f"data: {json.dumps({'answer': full_response, 'done': True})}\n\n"
                             break
 
@@ -268,7 +275,7 @@ async def ask_question_stream(
 
             except Exception as e:
                 logger.error(f"Streaming error: {e}")
-                yield f"data: {json.dumps({'error': str(e)})}\n\n"
+                yield f"data: {json.dumps({'error': 'The answer stream was interrupted. Please retry.'})}\n\n"
 
     return StreamingResponse(
         generate_stream(), media_type="text/plain", headers={"Cache-Control": "no-cache", "Connection": "keep-alive"}

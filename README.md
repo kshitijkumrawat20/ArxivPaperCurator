@@ -36,7 +36,7 @@ flowchart LR
     API --> Redis[(Redis 7<br/>response cache)]
     API --> Jina[Jina embeddings API]
     Jina --> OS
-    API --> Gemini[Gemini API]
+    API --> Generation[Amazon Bedrock / Gemini / Ollama]
     API --> Ollama[Ollama 0.11.2<br/>optional Compose profile]
     API --> LF[Langfuse server v3<br/>observability]
     LF --> LFDB[(Langfuse PostgreSQL 17)]
@@ -68,7 +68,7 @@ Versions below are the declared project constraints or Compose image tags—not 
 | Redis | Application `7-alpine`; Langfuse Redis image `7` |
 | LangChain / LangGraph | `langchain>=1.4.3`, `langchain-core>=1.6.3`, `langgraph>=1.2.11` |
 | Gemini / Ollama adapters | `langchain-google-genai>=4.0.0`; `langchain-ollama>=1.1.0` |
-| LLM providers | Gemini API; optional Compose image `ollama/ollama:0.11.2` |
+| LLM providers | Amazon Bedrock Converse by default; Gemini API; optional Compose image `ollama/ollama:0.11.2` |
 | Jina embeddings | `jina-embeddings-v3`, 1024 dimensions (external API) |
 | Langfuse | Python SDK `>=4.14.1`; self-hosted web and worker image tag `3` |
 | ClickHouse | `24.8-alpine` |
@@ -77,7 +77,7 @@ Versions below are the declared project constraints or Compose image tags—not 
 
 ## Quickstart and Docker Compose
 
-Requirements: Docker Compose, Node.js `>=20.9` and npm for the frontend, a Gemini API key for the default LLM provider, and a Jina API key for hybrid embeddings. Ollama, Airflow, OpenSearch Dashboards, and self-hosted Langfuse are opt-in profiles.
+Requirements: Docker Compose, Node.js `>=20.9` and npm for the frontend, AWS credentials with Bedrock access for the default LLM provider, and a Jina API key for hybrid embeddings. Ollama, Airflow, OpenSearch Dashboards, and self-hosted Langfuse are opt-in profiles.
 
 1. Copy the environment template and edit it:
 
@@ -85,7 +85,7 @@ Requirements: Docker Compose, Node.js `>=20.9` and npm for the frontend, a Gemin
    Copy-Item .env.example .env
    ```
 
-   Set valid credentials for `GEMINI_API_KEY` and `JINA_API_KEY`. To add browser origins, set comma-separated values in `CORS_ORIGINS`; `http://localhost:3000` and `http://127.0.0.1:3000` are always allowed. For Docker-internal Langfuse access, configure:
+   Configure an EC2 IAM role or standard AWS credentials, set `AWS_DEFAULT_REGION=us-east-1` and configure `JINA_API_KEY`. To add browser origins, set comma-separated values in `CORS_ORIGINS`; `http://localhost:3000` and `http://127.0.0.1:3000` are always allowed. For Docker-internal Langfuse access, configure:
 
    ```dotenv
    LANGFUSE__HOST=http://langfuse-web:3000
@@ -148,7 +148,7 @@ Redis-backed sliding-window limits default to 15 requests per hour and IP for pa
 
 5. Optional local Ollama provider:
 
-   Set `LLM_PROVIDER=ollama` and `OLLAMA_MODEL` in `.env`, then start the profile and fetch the configured model:
+   Select `ollama` and its model in `src/config.py`, then start the profile and fetch the configured model:
 
    ```sh
    docker compose --profile ollama up -d --build
@@ -246,3 +246,17 @@ frontend/
 ## Backend API
 
 See [`docs/API_REFERENCE.md`](./docs/API_REFERENCE.md) for all 20 registered routes, exact query/body validation, response shapes, error statuses, Clerk auth, daily credits, and environment settings. The live OpenAPI document is available at `/openapi.json`.
+
+## Paper insight backfill
+
+Set `ACTIVE_LLM_PROVIDER` and the interactive and bulk model IDs in `src/config.py`. Rebuild and restart the API and ingestion workers after changing them. The default Bedrock client uses the AWS credential chain and US Nova inference profiles. Compose defaults to `AWS_DEFAULT_REGION=us-east-1`.
+
+From the repository root (or inside the API container), run the coverage report before generating insights:
+
+```sh
+python -m tools.backfill_paper_insights --dry-run
+python -m tools.backfill_paper_insights --mode missing --limit 20 --delay 3
+python -m tools.backfill_paper_insights --mode incomplete --limit 20 --delay 3
+```
+
+API startup creates the checkpoint table. Repeat the same command to resume. Each successful paper and its checkpoint commit together. Failed papers remain eligible. The summary counts missing rows, empty or incomplete benchmarks, successful writes, errors and provider-reported tokens. Empty benchmarks can be valid for theoretical papers. To intentionally repeat a completed extraction, use `--mode force --job-id <new-name>`.

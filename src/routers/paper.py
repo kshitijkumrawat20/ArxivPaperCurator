@@ -23,6 +23,7 @@ from src.schema.api.research_radar import ResearchRadarRequest, ResearchRadarRes
 from src.schema.arxiv.paper import PaperIngestResponse, PaperResponse, PaperSearchResponse
 from src.schema.api.search import MetadataDiscoveryResponse
 from src.schema.api.paper_insights import (
+    stored_benchmarks,
     PaperInsightsData,
     PaperInsightsResponse,
     TasksSummaryResponse,
@@ -69,7 +70,7 @@ router = APIRouter(prefix = "/papers", tags=["Papers"])
 _INSIGHT_GENERATION_LOCKS: dict[str, asyncio.Lock] = {}
 
 
-@router.get("/thumbnail", dependencies=[Depends(rate_limit("paper"))])
+@router.get("/thumbnail", dependencies=[Depends(rate_limit("browse"))])
 async def paper_thumbnail(
     db: SessionDep,
     arxiv: ArxivDep,
@@ -90,7 +91,7 @@ def _paper_insights_response(arxiv_id: str, record) -> PaperInsightsResponse:
         {
             "triage": record.triage or {},
             "code_repositories": record.code_repositories or [],
-            "benchmarks": record.benchmarks or [],
+            "benchmarks": list(stored_benchmarks(record.benchmarks)),
             "reproducibility_specs": record.reproducibility_specs or {},
             "key_equations": record.key_equations or [],
             "methods": getattr(record, "methods", None) or [],
@@ -140,9 +141,11 @@ async def generate_paper_insights(
             cached = repository.get_by_arxiv_id(arxiv_id)
             if cached is not None:
                 return _paper_insights_response(arxiv_id, cached)
+        if not (paper.raw_text or paper.sections):
+            raise HTTPException(status_code=409, detail="Prepare the paper before generating full-text insights")
         extractor = PaperInsightsExtractor(
             ollama,
-            model=settings.selected_llm_model,
+            model=getattr(settings, "insight_model", settings.selected_llm_model),
             generation_timeout_seconds=settings.deep_dive.generation_timeout_seconds,
         )
         try:
@@ -348,7 +351,7 @@ async def ingest_paper_on_demand(
 @router.post(
     "/match-project",
     response_model=ProjectMatchResponse,
-    dependencies=[Depends(get_current_user), Depends(rate_limit("llm"))],
+    dependencies=[Depends(get_current_user), Depends(rate_limit("browse"))],
 )
 def match_project_to_papers(
     request: ProjectMatchRequest,
@@ -372,7 +375,7 @@ def match_project_to_papers(
         raise HTTPException(status_code=503, detail="Project matching is temporarily unavailable.") from exc
 
 
-@router.post("/radar", response_model=ResearchRadarResponse)
+@router.post("/radar", response_model=ResearchRadarResponse, dependencies=[Depends(rate_limit("browse"))])
 def research_radar(
     request: ResearchRadarRequest,
     opensearch: OpenSearchDep,
@@ -397,7 +400,7 @@ def research_radar(
 @router.post(
     "/{arxiv_id}/prepare",
     response_model=PaperPreparationResponse,
-    dependencies=[Depends(get_current_user), Depends(rate_limit("paper")), Depends(consume_user_credit)],
+    dependencies=[Depends(get_current_user), Depends(rate_limit("paper")), Depends(consume_user_credit, scope="function")],
 )
 async def prepare_paper(
     arxiv_id: str,
@@ -444,7 +447,7 @@ async def prepare_paper(
 @router.post(
     "/{arxiv_id}/deep-dive",
     response_model=PaperDeepDiveResponse,
-    dependencies=[Depends(get_current_user), Depends(rate_limit("paper")), Depends(consume_user_credit)],
+    dependencies=[Depends(get_current_user), Depends(rate_limit("paper")), Depends(consume_user_credit, scope="function")],
 )
 async def paper_deep_dive(
     arxiv_id: str,
@@ -488,7 +491,7 @@ async def paper_deep_dive(
         raise HTTPException(status_code=503, detail={"code": "brief_persistence_unavailable", "message": str(exc)}) from exc
 
 
-@router.post("/{arxiv_id}/ask", response_model=PaperAskResponse, dependencies=[Depends(get_current_user)])
+@router.post("/{arxiv_id}/ask", response_model=PaperAskResponse, dependencies=[Depends(get_current_user), Depends(rate_limit("llm"))])
 async def ask_about_paper(
     request: PaperAskRequest,
     arxiv_id: str,

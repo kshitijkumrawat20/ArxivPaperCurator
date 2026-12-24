@@ -10,6 +10,7 @@ from src.models.paper import Paper
 from src.models.paper_insight import PaperInsight
 from src.schema.api.paper_insights import (
     BenchmarkInsight,
+    stored_benchmarks,
     InsightSummary,
     TaskBenchmarkGroup,
     TaskBenchmarkResult,
@@ -32,7 +33,7 @@ class PaperInsightRepository:
             .one_or_none()
         )
 
-    def save(self, arxiv_id: str, insights: dict[str, Any]) -> PaperInsight:
+    def save(self, arxiv_id: str, insights: dict[str, Any], *, commit: bool = True) -> PaperInsight:
         record = self.get_by_arxiv_id(arxiv_id)
         if record is None:
             record = PaperInsight(arxiv_id=arxiv_id)
@@ -48,8 +49,11 @@ class PaperInsightRepository:
             default = [] if field in {"methods", "huggingface_links"} else None
             setattr(record, field, insights.get(field, default))
         self.session.add(record)
-        self.session.commit()
-        self.session.refresh(record)
+        if commit:
+            self.session.commit()
+            self.session.refresh(record)
+        else:
+            self.session.flush()
         return record
 
     def get_summaries_by_arxiv_ids(
@@ -90,6 +94,8 @@ class PaperInsightRepository:
             task_names = []
             seen_tasks = set()
             for benchmark in benchmarks or []:
+                if not isinstance(benchmark, dict):
+                    continue
                 task_name = " ".join(str(benchmark.get("task") or "").split())
                 normalized = task_name.casefold()
                 if task_name and normalized not in seen_tasks:
@@ -129,8 +135,7 @@ class PaperInsightRepository:
         )
         grouped: dict[tuple[str, str], dict[str, Any]] = {}
         for benchmarks, arxiv_id, title, published_date in self.session.execute(statement):
-            for raw_benchmark in benchmarks or []:
-                benchmark = BenchmarkInsight.model_validate(raw_benchmark)
+            for benchmark in stored_benchmarks(benchmarks):
                 task_name = " ".join(benchmark.task.split())
                 dataset_name = " ".join(benchmark.dataset.split())
                 key = (task_name.casefold(), dataset_name.casefold())

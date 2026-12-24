@@ -64,8 +64,8 @@ async def ainvoke_rewrite_query_step(
                 },
             )
             logger.debug("Created Langfuse span for query rewriting")
-        except Exception as e:
-            logger.warning(f"Failed to create span for rewrite_query node: {e}")
+        except Exception as exc:
+            logger.warning("Could not create tracing span: %s", exc)
 
     # Use LLM to rewrite the query intelligently
     try:
@@ -102,12 +102,9 @@ async def ainvoke_rewrite_query_step(
         )
         logger.debug(f"Rewriting reasoning: {reasoning}")
 
-    except Exception as e:
-        logger.error(f"Failed to rewrite query using LLM: {e}")
-        logger.warning("Falling back to simple keyword expansion")
-        # Fallback to simple expansion if LLM fails
-        rewritten_query = f"{original_question} research paper arxiv machine learning"
-        reasoning = "Fallback: Simple keyword expansion due to LLM error"
+    except Exception:
+        logger.exception("LLM rewrite_query step failed")
+        raise
 
     # Update span with rewriting result
     if span:

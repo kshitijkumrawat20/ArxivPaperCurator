@@ -135,6 +135,7 @@ class PostgresSQLDatabase(BaseDatabase):
             import src.models.paper  # noqa: F401
             import src.models.scheduled_ingestion  # noqa: F401
             import src.models.paper_vote  # noqa: F401
+            import src.models.insight_backfill  # noqa: F401
             import src.models.paper_brief  # noqa: F401
             import src.models.paper_insight  # noqa: F401
             import src.models.saved_paper  # noqa: F401

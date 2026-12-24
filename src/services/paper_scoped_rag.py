@@ -4,6 +4,7 @@ import logging
 import time
 from typing import Any
 
+from src.config import get_settings
 from src.schema.api.ask import PaperAskRequest, PaperAskResponse, PaperChunkReference
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ class PaperScopedRAGService:
         self.cache_client = cache_client
 
     async def ask(self, arxiv_id: str, request: PaperAskRequest) -> PaperAskResponse:
+        request = request.model_copy(update={"model": get_settings().selected_llm_model})
         paper = self.paper_repository.get_by_arxiv_id(arxiv_id)
         if paper is None:
             raise PaperNotFoundError(arxiv_id)
@@ -142,15 +144,15 @@ class PaperScopedRAGService:
                         f"Paper-scoped prompt for arXiv:{arxiv_id} using {len(chunks)} retrieved excerpt(s)"
                     )
                     rag_tracer.end_prompt(prompt_span, prompt_summary)
-                with rag_tracer.trace_generation(trace, request.model, prompt_summary) as generation_span:
+                with rag_tracer.trace_generation(trace, get_settings().selected_llm_model, prompt_summary) as generation_span:
                     generated = await self.ollama_client.generate_rag_answer(
                         query=request.query,
                         chunks=chunks,
-                        model=request.model,
+                        model=get_settings().selected_llm_model,
                         paper_scope=arxiv_id,
                     )
                     answer = generated.get("answer") or "Unable to generate an answer from the selected paper."
-                    rag_tracer.end_generation(generation_span, answer, request.model)
+                    rag_tracer.end_generation(generation_span, answer, get_settings().selected_llm_model)
             except Exception as exc:
                 raise PaperGenerationUnavailableError("Paper-scoped answer generation failed") from exc
 

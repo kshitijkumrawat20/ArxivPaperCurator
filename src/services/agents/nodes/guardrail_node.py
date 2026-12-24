@@ -73,8 +73,8 @@ async def ainvoke_guardrail_step(
                 },
             )
             logger.debug("Created Langfuse span for guardrail validation (v2 SDK)")
-        except Exception as e:
-            logger.warning(f"Failed to create span for guardrail validation: {e}")
+        except Exception as exc:
+            logger.warning("Could not create tracing span: %s", exc)
 
     try:
         # Create guardrail prompt from template
@@ -111,23 +111,8 @@ async def ainvoke_guardrail_step(
                 },
             )
 
-    except Exception as e:
-        logger.error(f"LLM guardrail validation failed: {e}, falling back to default")
-
-        # Fallback to a conservative default if LLM fails
-        response = GuardrailScoring(
-            score=50,
-            reason=f"LLM validation failed, using conservative default: {str(e)}"
-        )
-
-        # Update span with error
-        if span:
-            execution_time = (time.time() - start_time) * 1000
-            runtime.context.langfuse_tracer.update_span(
-                span,
-                output={"score": response.score, "reason": response.reason, "error": str(e)},
-                metadata={"execution_time_ms": execution_time, "fallback": True},
-                level="WARNING",
-            )
+    except Exception:
+        logger.exception("LLM guardrail step failed")
+        raise
 
     return {"guardrail_result": response}

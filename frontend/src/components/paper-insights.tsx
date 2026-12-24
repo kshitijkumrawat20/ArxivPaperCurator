@@ -430,7 +430,7 @@ export function BenchmarksPanel({
         <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/60 text-zinc-300 px-4 py-8 text-center">
           <BarChart3 size={17} className="mx-auto text-zinc-400" />
           <p className="mt-2 text-[11px] text-zinc-400">
-            No benchmark results were reported in the available paper text.
+            No benchmark results were extracted from the available paper text.
           </p>
         </div>
       )}

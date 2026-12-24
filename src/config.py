@@ -222,6 +222,7 @@ class RateLimitSettings(BaseConfigSettings):
     )
     enabled: bool = True
     window_seconds: int = Field(default=3600, ge=1)
+    browse_max_requests: int = Field(default=360, ge=1)
     paper_max_requests: int = Field(default=15, ge=1)
     llm_max_requests: int = Field(default=60, ge=1)
     redis_timeout_seconds: float = Field(default=1.5, gt=0, le=30)
@@ -242,6 +243,16 @@ class TelegramSettings(BaseConfigSettings):
     bot_token: str = ""
 
 
+# Edit this block to change generation providers/models across API, Airflow and CLI.
+ACTIVE_LLM_PROVIDER = "bedrock"
+# (interactive RAG, structured paper insights)
+GENERATION_MODELS = {
+    "bedrock": ("us.amazon.nova-pro-v1:0", "us.amazon.nova-lite-v1:0"),
+    "gemini": ("gemini-3.5-flash-lite", "gemini-3.5-flash-lite"),
+    "ollama": ("qwen2.5-coder:1.5b", "qwen2.5-coder:1.5b"),
+}
+
+
 class Settings(BaseConfigSettings):
     """Application settings."""
     
@@ -258,11 +269,24 @@ class Settings(BaseConfigSettings):
     postgres_max_overflow: int = 0
 
     # ollama configurations 
-    llm_provider: Literal["gemini", "ollama"] = "gemini"
-    llm_model: str = "gemini-3.5-flash-lite"
+    @property
+    def llm_provider(self):
+        return ACTIVE_LLM_PROVIDER
+
+    @property
+    def llm_model(self):
+        return GENERATION_MODELS[self.llm_provider][0]
+
+    @property
+    def insight_model(self):
+        return GENERATION_MODELS[self.llm_provider][1]
+
     gemini_api_key: str = ""
     ollama_host: str = "http://localhost:11434"
-    ollama_model: str = "qwen2.5-coder:1.5b"
+    @property
+    def ollama_model(self):
+        return GENERATION_MODELS["ollama"][0]
+
     ollama_timeout : int = 300 # atleast 5 min 
     cors_origins: str = ""
     clerk_jwks_url: str = ""
@@ -304,7 +328,7 @@ class Settings(BaseConfigSettings):
     @property
     def selected_llm_model(self) -> str:
         """Return the model configured for the active provider."""
-        return self.llm_model if self.llm_provider == "gemini" else self.ollama_model
+        return self.llm_model
 
 
     @field_validator("postgres_database_url")

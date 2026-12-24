@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from src.config import get_settings
+
 from src.schema.api.ask import PaperAskRequest
 from src.services.paper_scoped_rag import (
     NO_EVIDENCE_ANSWER,
@@ -62,7 +64,7 @@ async def test_hybrid_rag_passes_exact_paper_filter_and_only_generates_from_sele
     assert search_args["use_hybrid"] is True
     embeddings.embed_query.assert_awaited_once_with(request.query)
     generation = ollama.generate_rag_answer.call_args.kwargs
-    assert generation["model"] == "model-x"
+    assert generation["model"] == get_settings().selected_llm_model
     assert generation["paper_scope"] == ARXIV_ID
     assert [chunk["arxiv_id"] for chunk in generation["chunks"]] == [ARXIV_ID]
     assert result.retrieval_mode == "hybrid"

@@ -24,7 +24,7 @@ class GraphConfig(BaseModel):
 
     max_retrieval_attempts: int = 2
     guardrail_threshold: int = 60
-    model: str = "qwen2.5-coder:1.5b"
+    model: str = Field(default_factory=lambda: get_settings().selected_llm_model)
     temperature: float = 0.0
     top_k: int = 3
     use_hybrid: bool = True

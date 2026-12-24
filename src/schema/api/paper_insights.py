@@ -1,9 +1,10 @@
 """Validated API and LLM contracts for structured paper intelligence."""
 
+import logging
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 
 class PaperTriage(BaseModel):
@@ -59,6 +60,15 @@ class BenchmarkInsight(BaseModel):
         ):
             value = {**value, "higher_is_better": False}
         return value
+
+
+def stored_benchmarks(rows):
+    """Read valid historical entries even when a sibling entry needs backfill."""
+    for row in rows or ():
+        try:
+            yield BenchmarkInsight.model_validate(row)
+        except ValidationError:
+            logging.getLogger(__name__).warning("Skipping incomplete stored benchmark")
 
 
 class ReproducibilitySpecs(BaseModel):
