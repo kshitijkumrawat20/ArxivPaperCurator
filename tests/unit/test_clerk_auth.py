@@ -145,7 +145,8 @@ def test_workspace_models_limit_user_ids_to_clerk_subject_length():
     assert SavedPaper.__table__.c.user_id.type.length == 128
     assert SavedProject.__table__.c.user_id.type.length == 128
 
-def test_completed_copilot_sync_and_stream_persist_credits(tmp_path):
+
+def test_completed_copilot_sync_and_stream_persist_credits(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock, MagicMock
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -159,7 +160,8 @@ def test_completed_copilot_sync_and_stream_persist_credits(tmp_path):
     app.include_router(ask_router)
     app.include_router(stream_router)
     app.state.database = SimpleNamespace(get_session=sessions)
-    app.state.settings = SimpleNamespace(rate_limit=SimpleNamespace(enabled=False))
+    app.state.settings = SimpleNamespace(rate_limit=SimpleNamespace(enabled=False), selected_llm_model="test-model")
+    monkeypatch.setattr("src.routers.ask.get_settings", lambda: app.state.settings)
     app.dependency_overrides[dependencies.get_optional_user] = lambda: AuthenticatedUser(user_id="reader", email=None)
     for dep in (dependencies.get_embeddings_service, dependencies.get_opensearch_client,
                 dependencies.get_langfuse_tracer, dependencies.get_ollama_client):
