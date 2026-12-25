@@ -8,6 +8,7 @@ COPY pyproject.toml uv.lock ./
 # Allow slower package downloads in constrained build environments (e.g. Codespaces).
 ARG UV_HTTP_TIMEOUT=300
 ARG UV_HTTP_RETRIES=10
+ARG DOCLING_USE_REMOTE=true
 
 # UV_COMPILE_BYTECODE for generating .pyc files -> faster application startup.
 # UV_LINK_MODE=copy to silence warnings about not being able to use hard links
@@ -22,7 +23,11 @@ ENV UV_HTTP_TIMEOUT=${UV_HTTP_TIMEOUT} \
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=/app/uv.lock \
     --mount=type=bind,source=pyproject.toml,target=/app/pyproject.toml \
-    uv sync --frozen --no-dev
+    case "$(echo "$DOCLING_USE_REMOTE" | tr '[:upper:]' '[:lower:]')" in \
+        false|0|off|no|n|f) set -- --group local-docling ;; \
+        *) set -- ;; \
+    esac && \
+    uv sync --locked --no-default-groups "$@"
 
 # Include the maintenance CLIs and the curated manifest, without PDFs or exports.
 COPY src /app/src

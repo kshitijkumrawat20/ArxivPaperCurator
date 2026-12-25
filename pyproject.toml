@@ -5,13 +5,8 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "apache-airflow>=3.2.2",
-    "asgi-lifespan>=2.1.0",
-    "docling>=2.108.0",
     "fastapi>=0.138.0",
-    "gradio>=6.20.0",
     "httpx>=0.28.1",
-    "ipykernel>=7.3.0",
     "langchain>=1.4.3",
     "langchain-community>=0.4.2",
     "langchain-core>=1.6.3",
@@ -19,21 +14,41 @@ dependencies = [
     "langchain-ollama>=1.1.0",
     "langfuse>=4.14.1",
     "langgraph>=1.2.11",
-    "opencv-python>=5.0.0.93",
     "opensearch-py>=3.2.0",
     "PyJWT[crypto]>=2.10.1",
-    "polyfactory>=3.3.0",
+    "pillow",
+    "pypdfium2",
+    "python-dateutil",
     "psycopg2-binary",
     "pydantic-settings>=2.14.2",
-    "pytest>=9.1.1",
     "python-telegram-bot>=21.0,<22.0",
     "redis>=8.1.0",
     "sqlalchemy>=1.4.36,<3.0.0",
-    "torch>=2.0.0",
-    "torchvision>=0.15.0",
     "uvicorn>=0.49.0",
     "langchain-aws>=1,<2",
 ]
+
+[dependency-groups]
+dev = [
+    "asgi-lifespan>=2.1.0",
+    "polyfactory>=3.3.0",
+    "pytest>=9.1.1",
+]
+local-docling = [
+    "docling>=2.108.0",
+    "opencv-python>=5.0.0.93",
+    "torch>=2.0.0",
+    "torchvision>=0.15.0",
+]
+workspace = [
+    "apache-airflow>=3.2.2",
+    "gradio>=6.20.0",
+    "ipykernel>=7.3.0",
+]
+
+[tool.uv]
+# Keep the existing full environment for local development.
+default-groups = ["dev", "local-docling", "workspace"]
 
 # PyPI's Linux PyTorch wheels include CUDA libraries. Pin PyTorch packages to
 # the official CPU-only index so Docker images don't pull NVIDIA dependencies.
