@@ -199,20 +199,30 @@ def deduct_user_credit(db: SQLAlchemySession, user: AuthenticatedUser) -> UserPr
     return profile
 
 
+def credit_on_success(request: Request, user: Annotated[AuthenticatedUser | None, Depends(get_optional_user)]):
+    """Check admission now and debit in a fresh session before delivering success."""
+    if user is None:
+        return lambda: None
+    database = get_database(request)
+    with database.get_session() as db:
+        _available_credit(db, user)
+
+    def debit():
+        with database.get_session() as db:
+            deduct_user_credit(db, user)
+
+    return debit
+
+
 def consume_user_credit(
     request: Request,
     user: Annotated[AuthenticatedUser | None, Depends(get_optional_user)],
 ) -> Generator[None, None, None]:
     """Check admission, then debit only after a valid, successful handler response."""
-    if user is None:
-        yield
-        return
-    database = get_database(request)
-    with database.get_session() as db:
-        _available_credit(db, user)
+    debit = credit_on_success(request, user)
     yield
-    with database.get_session() as db:
-        deduct_user_credit(db, user)
+    debit()
+
 
 
 @lru_cache

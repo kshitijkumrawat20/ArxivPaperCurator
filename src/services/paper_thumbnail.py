@@ -19,7 +19,7 @@ _preview_slots = asyncio.Semaphore(1)
 def thumbnail_path(cache_dir: Path, arxiv_id: str) -> Path:
     if not re.fullmatch(ARXIV_ID_PATTERN, arxiv_id):
         raise ValueError("Invalid arXiv ID")
-    return cache_dir / "thumbnails" / (arxiv_id.replace("/", "_") + "-v1.png")
+    return cache_dir / "thumbnails" / (arxiv_id.replace("/", "_") + "-v2.png")
 
 
 def render_first_page(pdf_path: Path, destination: Path) -> Path:
@@ -36,6 +36,8 @@ def render_first_page(pdf_path: Path, destination: Path) -> Path:
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 temporary = None
                 try:
+                    if image.convert("L").getextrema()[0] >= 248:
+                        raise ValueError("PDF first page is blank")
                     with NamedTemporaryFile(dir=destination.parent, suffix=".png", delete=False) as output:
                         temporary = Path(output.name)
                         image.save(output, format="PNG")

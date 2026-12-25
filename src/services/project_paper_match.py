@@ -56,7 +56,7 @@ class ProjectPaperMatchService:
         # the metadata-index query. There is no chunk-index/global-search fallback.
         try:
             result = self.discovery.search(
-                query=search_query,
+                query=search_query, match_any=True,
                 size=request.top_k + (2 if preferences else 0),
                 from_=0,
                 categories=request.categories or None,

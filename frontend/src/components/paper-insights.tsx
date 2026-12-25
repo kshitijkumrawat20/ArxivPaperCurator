@@ -95,8 +95,9 @@ export function CodeAndReproCard({
   title,
 }: Readonly<{ insights: PaperInsights; title: string }>) {
   const repositories = insights.code_repositories;
-  const hasOfficialRepository = repositories.some((repo) => repo.is_official);
+  const hasArtifacts = repositories.length > 0 || insights.huggingface_links.length > 0;
   const specs = insights.reproducibility_specs;
+  const resultDatasets = [...new Set(insights.benchmarks.map((row) => row.dataset.trim()).filter(Boolean))];
   const hyperparameters = specs.hyperparameters;
   const knownKeys = [
     /^(learning.?rate|lr)$/i,
@@ -108,8 +109,8 @@ export function CodeAndReproCard({
   );
   const rows = [
     {
-      label: "Datasets",
-      value: specs.datasets.join(", "),
+      label: !specs.datasets.length && resultDatasets.length ? "Datasets (from results)" : "Datasets",
+      value: (specs.datasets.length ? specs.datasets : resultDatasets).join(", "),
       icon: Database,
     },
     {
@@ -154,10 +155,10 @@ export function CodeAndReproCard({
           <Code2 size={14} className="text-zinc-300" />
           <h2 className="text-sm font-semibold text-zinc-100">Code &amp; Models</h2>
         </div>
-        {!hasOfficialRepository && (
+        {!hasArtifacts && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
             <span className="text-[10px] text-zinc-300">
-              No official repository linked
+              No repository linked
             </span>
             <a
               href={searchUrl}
@@ -169,7 +170,7 @@ export function CodeAndReproCard({
             </a>
           </div>
         )}
-        {repositories.length > 0 ? (
+        {repositories.length > 0 && (
           <div className="space-y-2">
             {repositories.map((repository) => {
               const isHuggingFace = repository.url.includes("huggingface.co");
@@ -219,13 +220,6 @@ export function CodeAndReproCard({
                 </a>
               );
             })}
-          </div>
-        ) : (
-          <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/60 text-zinc-300 px-4 py-6 text-center">
-            <Github size={16} className="mx-auto text-zinc-400" />
-            <p className="mt-2 text-[10px] text-zinc-300">
-              No repository links were found in the paper.
-            </p>
           </div>
         )}
         {insights.huggingface_links.length > 0 && (

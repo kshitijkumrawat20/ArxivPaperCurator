@@ -138,7 +138,7 @@ const MarkdownBody = memo(function MarkdownBody({
             <Prose>{paragraph}</Prose>
           </p>
         ),
-        a: ({ href, children: link }) => (
+        a: ({ href, children: link }) => /^https?:/i.test(href ?? "") && !/^https?:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/:?#]|$)/i.test(href ?? "") ? <>{link}</> : (
           <a
             href={href}
             target="_blank"
@@ -228,7 +228,7 @@ export function InlineMathContent({
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[
-          [rehypeKatex, { throwOnError: false, strict: "ignore" }],
+          [rehypeKatex, { throwOnError: false, strict: "ignore", macros: { "\\bd": "\\mathrm{bd}" } }],
         ]}
         components={{
           p: ({ children: content }) => <>{content}</>,

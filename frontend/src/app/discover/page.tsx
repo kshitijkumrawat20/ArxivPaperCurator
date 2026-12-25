@@ -141,6 +141,7 @@ function Discovery() {
     setError("");
     discover(
       {
+        with_code: feed.id === "code",
         ranking: sort === "trending" ? "trending" : sort.startsWith("top-") ? "top" : undefined,
         window: sort === "top-week" ? "week" : undefined,
         query: query.trim(),
@@ -167,7 +168,14 @@ function Discovery() {
         if (!signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [query, categories, page, reload, sort, user?.id]);
+  }, [query, categories, page, reload, sort, feed.id, user?.id]);
+
+  useEffect(() => {
+    if (sort !== "trending" && !sort.startsWith("top-")) return;
+    const refresh = () => setReload((value) => value + 1);
+    window.addEventListener("curator:vote-updated", refresh);
+    return () => window.removeEventListener("curator:vote-updated", refresh);
+  }, [sort]);
 
   function search(text: string) {
     const q = text.trim();
@@ -256,12 +264,10 @@ function Discovery() {
     ? query.trim()
     : null;
   const localFilters =
-    Number(Boolean(method || task)) + Number(feed.id !== "all");
-  const activeFilters = categories.length + (isRadar ? 0 : localFilters);
+    Number(Boolean(method || task)) + Number(feed.id === "benchmarks");
+  const activeFilters = categories.length + (isRadar ? 0 : localFilters + Number(feed.id === "code"));
   const results = (catalog?.papers ?? []).filter((paper) => {
     const insight = paper.insight_summary;
-    if (feed.id === "code" && !(insight?.has_code ?? paper.has_code))
-      return false;
     if (
       feed.id === "benchmarks" &&
       !(insight?.benchmarks_count ?? paper.benchmarks_count)
@@ -370,7 +376,7 @@ function Discovery() {
           {isRadar ? (
             <fieldset disabled={radarLoading}>
               <legend>Publication date</legend>
-              <label className="discover-choice">
+              <label className="discover-choice" title="Top Voted ranks by native votes plus 0.2 times Hugging Face upvotes.">
                 <CalendarDays size={15} />
                 <select
                   aria-label="Radar publication window"
@@ -391,7 +397,7 @@ function Discovery() {
             </fieldset>
           ) : (
             <fieldset>
-              <legend>On this page</legend>
+              <legend>Paper filters</legend>
               {feeds.map(({ id, label, icon: Icon }) => (
                 <label key={id} className="discover-feed">
                   <input

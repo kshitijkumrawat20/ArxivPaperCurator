@@ -35,6 +35,7 @@ export function PaperVoteButton({ paper }: { paper: PaperPreview }) {
     setState({ upvoted: next, upvote_count: Math.max(0, state.upvote_count + (next ? 1 : -1)) });
     try {
       setState(await setVote(paper.arxiv_id, next));
+      window.dispatchEvent(new Event("curator:vote-updated"));
     } catch {
       setState(state);
       setError("Vote could not be saved. Try again.");

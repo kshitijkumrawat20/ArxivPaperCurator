@@ -319,14 +319,14 @@ export default function ProjectMatcherPage() {
               Methods and interests <span>Separate with commas</span>
             </legend>
             <div className={styles.pair}>
-              <input
+              <textarea rows={2}
                 id="technologies"
                 aria-label="Technologies"
                 value={technologies}
                 onChange={(event) => setTechnologies(event.target.value)}
                 placeholder="Technologies"
               />
-              <input
+              <textarea rows={2}
                 id="interests"
                 aria-label="Research interests"
                 value={interests}

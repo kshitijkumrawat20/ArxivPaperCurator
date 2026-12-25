@@ -71,6 +71,7 @@ def test_every_topic_search_has_same_in_query_date_and_category_filters():
     assert client.search_paper_metadata.call_count == 2
     for call in client.search_paper_metadata.call_args_list:
         body = call.args[0]
+        assert body["query"]["bool"]["must"][0]["multi_match"]["operator"] == "or"
         assert body["size"] == 20 and body["from"] == 0
         filters = body["query"]["bool"]["filter"]
         assert {"terms": {"categories": ["cs.AI"]}} in filters

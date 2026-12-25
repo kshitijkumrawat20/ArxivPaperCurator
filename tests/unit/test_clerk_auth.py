@@ -144,3 +144,33 @@ def test_workspace_models_limit_user_ids_to_clerk_subject_length():
     assert UserProfile.__table__.c.user_id.type.length == 128
     assert SavedPaper.__table__.c.user_id.type.length == 128
     assert SavedProject.__table__.c.user_id.type.length == 128
+
+def test_completed_copilot_sync_and_stream_persist_credits(tmp_path):
+    from unittest.mock import AsyncMock, MagicMock
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from src.routers.ask import ask_router, stream_router
+    from src.schema.api.ask import AskResponse
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'credits.db'}")
+    UserProfile.__table__.create(engine)
+    sessions = sessionmaker(engine)
+    app = FastAPI()
+    app.include_router(ask_router)
+    app.include_router(stream_router)
+    app.state.database = SimpleNamespace(get_session=sessions)
+    app.state.settings = SimpleNamespace(rate_limit=SimpleNamespace(enabled=False))
+    app.dependency_overrides[dependencies.get_optional_user] = lambda: AuthenticatedUser(user_id="reader", email=None)
+    for dep in (dependencies.get_embeddings_service, dependencies.get_opensearch_client,
+                dependencies.get_langfuse_tracer, dependencies.get_ollama_client):
+        app.dependency_overrides[dep] = lambda: MagicMock()
+    cached = AskResponse(query="transformers", answer="A grounded answer", sources=[], chunks_used=1, search_mode="bm25")
+    app.dependency_overrides[dependencies.get_cache_client] = lambda: SimpleNamespace(
+        find_cached_response=AsyncMock(return_value=cached))
+    with TestClient(app) as client:
+        for path, balance in [("/ask", 9), ("/stream", 8)]:
+            response = client.post(path, json={"query": "transformers"})
+            assert response.status_code == 200 and cached.answer in response.text
+            with sessions() as db:
+                assert db.get(UserProfile, "reader").daily_credits_remaining == balance
+    engine.dispose()

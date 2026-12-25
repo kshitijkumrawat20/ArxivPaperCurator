@@ -98,6 +98,7 @@ def test_category_and_date_filters_are_part_of_metadata_query_and_no_full_text_p
     ))
 
     body = opensearch.search_paper_metadata.call_args.args[0]
+    assert body["query"]["bool"]["must"][0]["multi_match"]["operator"] == "or"
     assert body["size"] == 4
     assert {"terms": {"categories": ["cs.AI"]}} in body["query"]["bool"]["filter"]
     assert {"range": {"published_date": {"gte": "2017-01-01", "lt": "2021-01-01"}}} in body["query"]["bool"]["filter"]

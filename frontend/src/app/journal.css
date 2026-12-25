@@ -323,6 +323,7 @@ body:has(:is(#workspace-sidebar, .command-sheet)[open]) { overflow: hidden; }
 .feed-list { display: grid; gap: 16px; grid-template-columns: minmax(0,1fr); }
 .home-feed .all-papers { display: flex; width: fit-content; margin: 22px auto 0; }
 .feed-message { padding: 36px 18px; display: grid; gap: 18px; justify-items: center; color: var(--muted); text-align: center; }
+.feature-skeleton, .benchmark-feature { min-height: 16rem; }
 .feature-skeleton { padding: 22px; display: grid; gap: 24px; }
 .feature-skeleton > div { border-radius: 5px; }
 .benchmark-feature { overflow: hidden; overflow-wrap: anywhere; }

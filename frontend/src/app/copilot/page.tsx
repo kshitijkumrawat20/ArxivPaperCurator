@@ -365,7 +365,7 @@ export default function CopilotPage() {
                   </div>
                 )}
                 {message.content && (
-                  <MarkdownContent className={styles.prose}>{message.content}</MarkdownContent>
+                  <MarkdownContent className={styles.prose}>{message.content.replace(/\[arXiv:(\d{4}\.\d{4,5}(?:v\d+)?)\](?!\()/gi, "[arXiv:$1](/papers/$1)")}</MarkdownContent>
                 )}
                 {message.reasoningSteps.length > 0 && (
                   <details className={styles.steps}>

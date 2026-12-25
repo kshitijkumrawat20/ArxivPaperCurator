@@ -14,10 +14,23 @@ export function setClerkTokenGetter(getter: ClerkTokenGetter | null): void {
   clerkTokenGetter = getter;
 }
 
-export function getTasksSummary(
-  signal?: AbortSignal,
-): Promise<TasksSummaryResponse> {
-  return request<TasksSummaryResponse>("/papers/tasks/summary", { signal });
+// Public leaderboard data is shared by Home and Tasks, including concurrent navigation.
+let taskSummary: Promise<TasksSummaryResponse> | undefined;
+let taskSummaryExpires = 0;
+let lastTaskSummary: TasksSummaryResponse | null = null;
+export function getCachedTasksSummary() {
+  return Date.now() < taskSummaryExpires ? lastTaskSummary : null;
+}
+export function getTasksSummary(signal?: AbortSignal): Promise<TasksSummaryResponse> {
+  if (!taskSummary || Date.now() >= taskSummaryExpires) {
+    taskSummaryExpires = Date.now() + 60000;
+    const pending = request<TasksSummaryResponse>("/papers/tasks/summary");
+    lastTaskSummary = null;
+    taskSummary = pending;
+    pending.then(value => { if (taskSummary === pending) lastTaskSummary = value; },
+      () => { if (taskSummary === pending) taskSummary = undefined; });
+  }
+  return taskSummary.then((value) => { signal?.throwIfAborted(); return value; });
 }
 
 export interface PaperIngestResponse extends PaperResponse {
@@ -91,6 +104,7 @@ export interface DiscoveryResponse {
 }
 
 export interface DiscoveryParams {
+  with_code?: boolean;
   ranking?: "trending" | "top";
   window?: "all" | "week";
   query?: string;
@@ -587,7 +601,7 @@ async function addAuthorizationHeader(headers: Headers): Promise<void> {
 function consumesCredit(method: string | undefined, path: string): boolean {
   if ((method ?? "GET").toUpperCase() !== "POST") return false;
   return (
-    path === "/ask-agentic" ||
+    path === "/ask" || path === "/ask-agentic" ||
     /^\/papers\/[^/]+\/(?:prepare|deep-dive)$/.test(path)
   );
 }
@@ -598,6 +612,7 @@ export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
 
 export function discover(params: DiscoveryParams, signal?: AbortSignal): Promise<DiscoveryResponse> {
   const query = new URLSearchParams();
+  if (params.with_code) query.set("with_code", "true");
   if (params.ranking) query.set("ranking", params.ranking);
   if (params.window) query.set("window", params.window);
   if (params.query !== undefined) query.set("query", params.query);
@@ -697,6 +712,7 @@ export async function* streamAsk(
       let boundary = buffer.indexOf("\n\n");
       while (boundary !== -1) {
         const event = parseEventBlock(buffer.slice(0, boundary));
+        if (event && "done" in event && event.done) window.dispatchEvent(new Event("curator:workspace-refresh"));
         if (event) yield event;
         buffer = buffer.slice(boundary + 2);
         boundary = buffer.indexOf("\n\n");

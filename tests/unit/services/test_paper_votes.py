@@ -16,6 +16,7 @@ from src.models.scheduled_ingestion import PaperCommunitySignal as Signal
 from src.routers.paper import router
 from src.schema.api.project_match import ProjectMatchRequest
 from src.schema.api.research_radar import ResearchRadarRequest
+from src.models.paper_insight import PaperInsight
 from src.services.paper_votes import change_vote, ranked_feed, vote_states, preferences
 from src.services.project_paper_match import ProjectPaperMatchService
 from src.services.research_radar import ResearchRadarService
@@ -27,7 +28,7 @@ KEY = "1706.03762v7"
 @pytest.fixture
 def engine(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'votes.db'}")
-    for model in (Paper, PaperVote, Signal):
+    for model in (Paper, PaperVote, Signal, PaperInsight):
         model.__table__.create(engine)
     with Session(engine) as db:
         for key, age, votes in [(KEY, 100, 100), ("2401.00001", 1, 30), ("2401.00002", 2, 0)]:
@@ -106,3 +107,13 @@ def test_category_affinity_reranks_nearby_intent_matches(service, method, reques
     request = request_type(**params)
     assert [p.arxiv_id for p in run(request, {}).papers] == ["0", "1", "2"]
     assert [p.arxiv_id for p in run(request, {"cs.AI": 1}).papers] == ["1", "0", "2"]
+
+def test_code_filter_and_top_score_precede_pagination(engine):
+    with Session(engine) as db:
+        db.add(PaperInsight(arxiv_id="2401.00002", code_repositories=[{"url": "https://github.com/a/b"}]))
+        db.commit()
+        change_vote(db, "2401.00002", "user", True)
+        top = ranked_feed(db, "top", "all", "", [], None, None, 0, 1)
+        assert top["hits"][0]["arxiv_id"] == KEY
+        code = ranked_feed(db, "top", "all", "", [], None, None, 0, 1, with_code=True)
+        assert code["total"] == 1 and code["hits"][0]["arxiv_id"] == "2401.00002"

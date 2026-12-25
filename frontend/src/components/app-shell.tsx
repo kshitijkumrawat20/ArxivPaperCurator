@@ -25,9 +25,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   getHealth,
-  searchPapers,
+  discover,
   type HealthResponse,
-  type SearchHit,
+  type MetadataPaper,
 } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 
@@ -72,7 +72,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   const [healthError, setHealthError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
-  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const [searchHits, setSearchHits] = useState<MetadataPaper[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [activePaletteIndex, setActivePaletteIndex] = useState(0);
@@ -143,7 +143,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         {
           kind: "paper" as const,
           label: hit.title,
-          detail: `arXiv:${hit.arxiv_id}${hit.section_name ? ` · ${hit.section_name}` : ""}`,
+          detail: `arXiv:${hit.arxiv_id}`,
           href: `/papers/${encodeURIComponent(hit.arxiv_id)}`,
         },
       ];
@@ -196,13 +196,18 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
     setSearchHits([]);
     setSearchLoading(true);
     setSearchError(null);
+    const deadline = window.setTimeout(() => {
+      controller.abort();
+      setSearchError("Search timed out. Try again.");
+      setSearchLoading(false);
+    }, 10000);
     const timer = window.setTimeout(async () => {
       try {
-        const response = await searchPapers(
-          { query, size: 5, from: 0, use_hybrid: true },
+        const response = await discover(
+          { query, size: 5 },
           controller.signal,
         );
-        if (!controller.signal.aborted) setSearchHits(response.hits);
+        if (!controller.signal.aborted) setSearchHits(response.papers);
       } catch (error) {
         if (controller.signal.aborted) return;
         setSearchHits([]);
@@ -212,10 +217,12 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             : "Corpus search is temporarily unavailable.",
         );
       } finally {
+        window.clearTimeout(deadline);
         if (!controller.signal.aborted) setSearchLoading(false);
       }
     }, 250);
     return () => {
+      window.clearTimeout(deadline);
       window.clearTimeout(timer);
       controller.abort();
     };
@@ -319,7 +326,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               aria-current={pathname === "/saved" ? "page" : undefined}>
               <Bookmark size={18} fill={pathname === "/saved" ? "currentColor" : "none"} />
             </Link>
-            {user ? (
+            {!user && authLoading ? <span aria-label="Loading account" className="inline-block h-8 w-28" /> : user ? (
               <>
                 <span className="credit-count">{profile?.daily_credits_remaining ?? (authLoading ? "…" : "—")}/10 credits</span>
                 <UserButton />
@@ -360,7 +367,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             ))}
           </nav>
           <div className="drawer-account">
-            {user ? <><span>{user.primaryEmailAddress?.emailAddress}</span><small>{profile?.daily_credits_remaining ?? "—"}/10 credits</small></> :
+            {!user && authLoading ? <span aria-label="Loading account" className="inline-block h-8 w-28" /> : user ? <><span>{user.primaryEmailAddress?.emailAddress}</span><small>{profile?.daily_credits_remaining ?? "—"}/10 credits</small></> :
               <SignUpButton mode="modal" fallbackRedirectUrl="/discover">
                 <button type="button" className="studio-button" onClick={() => setSidebarOpen(false)}>Create an account</button>
               </SignUpButton>}

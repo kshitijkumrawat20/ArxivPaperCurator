@@ -10,6 +10,7 @@ import {
   Search,
   Trophy,
 } from "lucide-react";
+import { InlineMathContent } from "@/components/markdown-content";
 import Link from "next/link";
 import styles from "./leaderboards.module.css";
 import { useEffect, useMemo, useState } from "react";
@@ -88,6 +89,7 @@ export default function TasksPage() {
   const [selectedTask, setSelectedTask] = useState("");
   const [selectedDataset, setSelectedDataset] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [taskLimit, setTaskLimit] = useState(40);
   const [taskSearch, setTaskSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -255,7 +257,7 @@ export default function TasksPage() {
               aria-controls="task-picker"
               onClick={() => setPickerOpen((open) => !open)}
             >
-              Task <span>{selectedTask}</span>
+              Task <span><InlineMathContent>{selectedTask}</InlineMathContent></span>
               <ChevronDown size={16} />
             </button>
             <div id="task-picker">
@@ -264,7 +266,7 @@ export default function TasksPage() {
                 <input
                   type="search"
                   value={taskSearch}
-                  onChange={(event) => setTaskSearch(event.target.value)}
+                  onChange={(event) => { setTaskSearch(event.target.value); setTaskLimit(40); }}
                   placeholder="Search tasks"
                   aria-label="Search tasks"
                 />
@@ -274,7 +276,7 @@ export default function TasksPage() {
                 <span>{matchingTasks.length.toLocaleString("en")}</span>
               </div>
               <nav className={styles.taskList} aria-label="Benchmark tasks">
-                {matchingTasks.map((task) => (
+                {matchingTasks.slice(0, taskLimit).map((task) => (
                   <button
                     type="button"
                     key={task.name}
@@ -285,13 +287,14 @@ export default function TasksPage() {
                         : undefined
                     }
                   >
-                    <strong>{task.name}</strong>
+                    <strong><InlineMathContent>{task.name}</InlineMathContent></strong>
                     <span>
                       {countLabel(task.datasets.size, "dataset")} ·{" "}
                       {countLabel(task.entries, "result")}
                     </span>
                   </button>
                 ))}
+                {matchingTasks.length > taskLimit && <button type="button" onClick={() => setTaskLimit(taskLimit + 40)}>Show more tasks</button>}
                 {!matchingTasks.length && (
                   <p role="status">No matching tasks. Try a shorter name.</p>
                 )}
@@ -301,7 +304,7 @@ export default function TasksPage() {
 
           <section aria-labelledby="selected-task">
             <div className={styles.titleRow}>
-              <h2 id="selected-task">{selectedTask}</h2>
+              <h2 id="selected-task"><InlineMathContent>{selectedTask}</InlineMathContent></h2>
               <span role="status">{countLabel(visibleResults, "result")}</span>
             </div>
             <div className={styles.datasetFilter}>
@@ -401,7 +404,7 @@ function LeaderboardTable({ group }: Readonly<{ group: TaskBenchmarkGroup }>) {
                       />
                     </span>
                   </td>
-                  <td className={styles.score}>
+                  <td className={styles.score} title={result.score}>
                     <span className={styles.mobileLabel} aria-hidden>
                       Score
                     </span>

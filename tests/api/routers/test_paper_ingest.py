@@ -127,3 +127,13 @@ async def test_ingest_fetches_parses_indexes_and_returns_paper():
     assert response.json()["status"] == "ingested"
     assert response.json()["arxiv_id"] == "2401.12345"
     fetcher.fetch_and_process_papers.assert_awaited_once()
+
+@pytest.mark.asyncio
+async def test_base_detail_uses_versioned_catalog_row():
+    stored = paper("2401.15884v2")
+    with (patch("src.routers.paper.PaperRepository.get_by_arxiv_id", return_value=None),
+          patch("src.routers.paper.PaperRepository.get_by_arxiv_id_family", return_value=stored),
+          patch("src.routers.paper.vote_states", return_value={stored.arxiv_id: {}})):
+        async with AsyncClient(transport=ASGITransport(app=app_with_overrides()), base_url="http://test") as client:
+            response = await client.get("/api/v1/papers/2401.15884")
+    assert response.json()["arxiv_id"] == stored.arxiv_id

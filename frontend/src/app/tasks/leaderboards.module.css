@@ -113,7 +113,8 @@
 .direction { gap: 5px; }
 .direction svg { flex: none; color: var(--accent); }
 .score, .baseline { font: 13px/1.5 var(--font-mono); }
-.score { color: var(--accent); font-weight: 600; }
+.table th:nth-child(4) { width: max(16%, 8rem); }
+.score { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--accent); font-weight: 600; }
 .mobileLabel { display: none; }
 .empty { margin-top: 28px; padding: 48px 24px; display: grid; justify-items: center; gap: 14px; text-align: center; }
 .empty svg { color: var(--accent); }

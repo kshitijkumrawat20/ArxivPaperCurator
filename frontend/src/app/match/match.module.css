@@ -68,6 +68,7 @@
 }
 .saved select { margin: 0; padding-left: 39px; }
 .form label .characters { float: right; font: 11px/1.8 var(--font-mono); }
+.pair textarea { min-height: 3.8em; height: auto; line-height: 1.5; overflow-wrap: anywhere; }
 .pair, .dates {
   display: grid;
   grid-template-columns: repeat(2, minmax(0,1fr));

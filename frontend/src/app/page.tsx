@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { PaperCard } from "@/components/paper-card";
 import { ResearchPlot } from "@/components/research-plot";
 import { PaperCardSkeleton } from "@/components/skeletons";
-import { discover, getTasksSummary, type DiscoveryResponse, type TasksSummaryResponse } from "@/lib/api";
+import { discover, getTasksSummary, getCachedTasksSummary, type DiscoveryResponse, type TasksSummaryResponse } from "@/lib/api";
 
 const topics = [
   { name: "Artificial intelligence", id: "cs.AI", icon: BrainCircuit },
@@ -54,9 +54,9 @@ export default function HomePage() {
   const { user } = useAuth();
 
   const [catalog, setCatalog] = useState<DiscoveryResponse | null>(null);
-  const [tasks, setTasks] = useState<TasksSummaryResponse | null>(null);
+  const [tasks, setTasks] = useState<TasksSummaryResponse | null>(getCachedTasksSummary);
   const [catalogLoading, setCatalogLoading] = useState(true);
-  const [tasksLoading, setTasksLoading] = useState(true);
+  const [tasksLoading, setTasksLoading] = useState(() => !getCachedTasksSummary());
   const [catalogError, setCatalogError] = useState(false);
   const [tasksError, setTasksError] = useState(false);
   const [reload, setReload] = useState(0);
@@ -65,19 +65,24 @@ export default function HomePage() {
     const controller = new AbortController();
     // Independent requests let the feed remain useful if leaderboards are offline.
     setCatalogLoading(true);
-    setTasksLoading(true);
     setCatalogError(false);
-    setTasksError(false);
     discover({ size: 6, offset: 0 }, controller.signal)
       .then(result => { if (!controller.signal.aborted) setCatalog(result); })
       .catch(() => { if (!controller.signal.aborted) { setCatalog(null); setCatalogError(true); } })
       .finally(() => { if (!controller.signal.aborted) setCatalogLoading(false); });
+    return () => controller.abort();
+  }, [reload, user?.id]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setTasksLoading(!getCachedTasksSummary());
+    setTasksError(false);
     getTasksSummary(controller.signal)
       .then(result => { if (!controller.signal.aborted) setTasks(result); })
       .catch(() => { if (!controller.signal.aborted) { setTasks(null); setTasksError(true); } })
       .finally(() => { if (!controller.signal.aborted) setTasksLoading(false); });
     return () => controller.abort();
-  }, [reload, user?.id]);
+  }, [reload]);
 
   const taskCount = tasks ? new Set(tasks.groups.map(group => group.task.trim().toLowerCase())).size : null;
   const resultCount = tasks?.groups.reduce((sum, group) => sum + group.results.length, 0);
@@ -162,7 +167,7 @@ export default function HomePage() {
           <section aria-label="Catalog statistics" className="home-totals">
             <h2>In the catalog</h2>
             <Link href="/discover">Papers <span>{catalog ? number(catalog.total) : "—"}</span></Link>
-            <Link href="/tasks">Tasks <span>{taskCount ?? "—"}</span></Link>
+            <Link href="/tasks">Tasks <span>{taskCount !== null ? number(taskCount) : "—"}</span></Link>
             <Link href="/tasks">Task and dataset pairs <span>{tasks ? number(tasks.total_groups) : "—"}</span></Link>
             <Link href="/tasks">Reported results <span>{resultCount == null ? "—" : number(resultCount)}</span></Link>
           </section>

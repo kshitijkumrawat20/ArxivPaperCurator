@@ -204,6 +204,7 @@ def discover_papers(
     db: SessionDep,
     opensearch: OpenSearchDep,
     user: OptionalUserDep = None,
+    with_code: bool = False,
     ranking: Literal["default", "trending", "top"] = "default",
     window: Literal["all", "week"] = "all",
     query: str = Query(default="", max_length=500),
@@ -217,12 +218,12 @@ def discover_papers(
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=422, detail="date_from must be on or before date_to")
     try:
-        if ranking == "default":
+        if ranking == "default" and not with_code:
             result = MetadataDiscoveryService(opensearch).search(
                 query=query, size=size, from_=offset, categories=categories, date_from=date_from, date_to=date_to
             )
         else:
-            result = ranked_feed(db, ranking, window, query, categories, date_from, date_to, offset, size)
+            result = ranked_feed(db, ranking, window, query, categories, date_from, date_to, offset, size, with_code=with_code)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Paper discovery search is currently unavailable") from exc
     summaries = PaperInsightRepository(db).get_summaries_by_arxiv_ids(
@@ -555,7 +556,9 @@ def get_paper_details(
 ) -> PaperResponse: 
     """Get details of paper by arXiv ID."""
     paper_repo = PaperRepository(db)
-    paper=  paper_repo.get_by_arxiv_id(arxiv_id)
+    paper = paper_repo.get_by_arxiv_id(arxiv_id)
+    if paper is None and re.fullmatch(r"\d{4}\.\d{4,5}", arxiv_id):
+        paper = paper_repo.get_by_arxiv_id_family(arxiv_id)
     if not paper: 
         raise HTTPException(status_code=404, detail=f"Paper with arXiv ID {arxiv_id} not found.")
-    return PaperResponse.model_validate(paper).model_copy(update=vote_states(db, [arxiv_id], user)[arxiv_id])
+    return PaperResponse.model_validate(paper).model_copy(update=vote_states(db, [paper.arxiv_id], user)[paper.arxiv_id])

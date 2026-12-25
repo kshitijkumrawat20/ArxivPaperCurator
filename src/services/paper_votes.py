@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import String, case, cast, delete, exists, func, or_, select, update
 
 from src.models.paper import Paper
+from src.models.paper_insight import PaperInsight
 from src.models.paper_vote import PaperVote
 from src.models.scheduled_ingestion import PaperCommunitySignal as Signal
 from src.services.metadata_discovery import ARXIV_ID
@@ -58,7 +59,7 @@ def affinity(hit, prefs):
     return max((prefs.get(c, 0) for c in hit.get("categories", [])), default=0) if prefs else 0
 
 
-def ranked_feed(db, ranking, window, query, categories, date_from, date_to, offset, size, now=None):
+def ranked_feed(db, ranking, window, query, categories, date_from, date_to, offset, size, now=None, *, with_code=False):
     now = now or datetime.now(timezone.utc)
     sqlite = db.get_bind().dialect.name == "sqlite"
     def decay(timestamp):
@@ -74,6 +75,12 @@ def ranked_feed(db, ranking, window, query, categories, date_from, date_to, offs
         score = Paper.upvote_count + external
     fields = (Paper.arxiv_id, Paper.title, Paper.abstract, Paper.authors, Paper.categories, Paper.published_date, Paper.pdf_url)
     stmt = select(*fields).outerjoin(Signal, Signal.arxiv_id == Paper.arxiv_id)
+    if with_code:
+        stmt = stmt.join(PaperInsight, PaperInsight.arxiv_id == Paper.arxiv_id).where(
+            PaperInsight.code_repositories[0].as_string().is_not(None))
+    if ranking == "default":
+        score = (case((Paper.title.ilike(query.strip()), 2), (Paper.title.contains(query.strip(), autoescape=True), 1),
+                      else_=0) if query.strip() else Paper.published_date)
     if ranking == "top" and window == "week":
         stmt = stmt.where(Paper.published_date >= now - timedelta(days=7))
     if date_from:

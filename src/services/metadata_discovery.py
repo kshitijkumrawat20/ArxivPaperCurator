@@ -15,6 +15,7 @@ def build_metadata_search_query(
     categories: Optional[list[str]] = None,
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
+    match_any: bool = False,
 ) -> dict[str, Any]:
     query = query.strip()
     sort = [{"published_date": {"order": "desc"}}, {"arxiv_id": {"order": "asc"}}]
@@ -31,7 +32,7 @@ def build_metadata_search_query(
             ]}}
     elif query:
         clause = {"multi_match": {"query": query, "fields": ["title^4", "abstract^2", "authors"],
-                                  "type": "best_fields", "operator": "and"}}
+                                  "type": "best_fields", "operator": "or" if match_any else "and"}}
         should = [
             {"match_phrase": {"title": {"query": query, "boost": 20.0}}},
             {"multi_match": {"query": query, "fields": ["title^8", "abstract^3"], "type": "phrase"}},

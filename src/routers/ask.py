@@ -7,7 +7,7 @@ from src.exception import LLMException
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from src.config import get_settings
-from src.dependencies import CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep
+from src.dependencies import consume_user_credit, credit_on_success, CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep
 from src.schema.api.ask import AskRequest, AskResponse
 from src.services.langfuse.tracer import RAGTracer
 from src.services.streaming import streamed_content_to_text
@@ -80,7 +80,7 @@ async def _prepare_chunks_and_sources(
     return chunks, list(sources_set), arxiv_ids
 
 
-@ask_router.post("/ask", response_model=AskResponse, dependencies=[Depends(rate_limit("llm"))])
+@ask_router.post("/ask", response_model=AskResponse, dependencies=[Depends(rate_limit("llm")), Depends(consume_user_credit, scope="function")])
 async def ask_question(
     request: AskRequest,
     opensearch_client: OpenSearchDep,
@@ -182,6 +182,7 @@ async def ask_question_stream(
     ollama_client: OllamaDep,
     langfuse_tracer: LangfuseDep,
     cache_client: CacheDep,
+    debit=Depends(credit_on_success),
 ) -> StreamingResponse:
     """Clean streaming RAG endpoint."""
 
@@ -197,26 +198,28 @@ async def ask_question_stream(
                 if cache_client:
                     try:
                         cached_response = await cache_client.find_cached_response(request)
-                        if cached_response:
-                            logger.info("Returning cached response for exact streaming query match")
-
-                            # Send metadata first (same format as non-cached)
-                            metadata_response = {
-                                "sources": cached_response.sources,
-                                "chunks_used": cached_response.chunks_used,
-                                "search_mode": cached_response.search_mode,
-                            }
-                            yield f"data: {json.dumps(metadata_response)}\n\n"
-
-                            # Stream the cached response in chunks
-                            for chunk in cached_response.answer.split():
-                                yield f"data: {json.dumps({'chunk': chunk + ' '})}\n\n"
-
-                            # Send completion signal with just the final answer
-                            yield f"data: {json.dumps({'answer': cached_response.answer, 'done': True})}\n\n"
-                            return
                     except Exception as e:
                         logger.warning(f"Cache check failed, proceeding with normal flow: {e}")
+                        cached_response = None
+                    if cached_response:
+                        logger.info("Returning cached response for exact streaming query match")
+
+                        # Send metadata first (same format as non-cached)
+                        metadata_response = {
+                            "sources": cached_response.sources,
+                            "chunks_used": cached_response.chunks_used,
+                            "search_mode": cached_response.search_mode,
+                        }
+                        yield f"data: {json.dumps(metadata_response)}\n\n"
+
+                        # Stream the cached response in chunks
+                        for chunk in cached_response.answer.split():
+                            yield f"data: {json.dumps({'chunk': chunk + ' '})}\n\n"
+
+                        # Send completion signal with just the final answer
+                        debit()
+                        yield f"data: {json.dumps({'answer': cached_response.answer, 'done': True})}\n\n"
+                        return
 
                 # Retrieve chunks
                 chunks, sources, _ = await _prepare_chunks_and_sources(
@@ -224,6 +227,7 @@ async def ask_question_stream(
                 )
 
                 if not chunks:
+                    debit()
                     yield f"data: {json.dumps({'answer': 'No relevant information found.', 'sources': [], 'done': True})}\n\n"
                     return
 
@@ -253,6 +257,7 @@ async def ask_question_stream(
 
                         if chunk.get("done", False):
                             rag_tracer.end_generation(gen_span, full_response, get_settings().selected_llm_model)
+                            debit()
                             yield f"data: {json.dumps({'answer': full_response, 'done': True})}\n\n"
                             break
 

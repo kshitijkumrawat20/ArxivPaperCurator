@@ -47,6 +47,7 @@ import { SavedPaperButton } from "@/components/saved-paper-button";
 import { DeepDiveSkeleton, PaperReaderSkeleton } from "@/components/skeletons";
 import {
   ApiError,
+  ingestPaper,
   askAboutPaper,
   getDeepDive,
   getPaper,
@@ -193,6 +194,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const router = useRouter();
   const [paper, setPaper] = useState<PaperResponse | null>(null);
   const [paperLoading, setPaperLoading] = useState(true);
+  const [notCatalogued, setNotCatalogued] = useState(false);
   const [paperError, setPaperError] = useState<string | null>(null);
   const [readerMode, setReaderMode] = useState<ReaderMode>("reader");
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("reader");
@@ -269,19 +271,23 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const loadPaper = useCallback(
     async (signal?: AbortSignal) => {
       setPaperLoading(true);
+      setNotCatalogued(false);
       setPaperError(null);
       try {
         const result = await getPaper(arxivId, signal);
+        if (signal?.aborted) return;
+        if (result.arxiv_id !== arxivId) router.replace(`/papers/${encodeURIComponent(result.arxiv_id)}`);
         setPaper(result);
       } catch (error) {
         if (signal?.aborted) return;
-        setPaperError(getErrorMessage(error));
+        if (error instanceof ApiError && error.status === 404) setNotCatalogued(true);
+        else setPaperError(getErrorMessage(error));
         setPaper((current) => (current?.arxiv_id === arxivId ? current : null));
       } finally {
         if (!signal?.aborted) setPaperLoading(false);
       }
     },
-    [arxivId, user?.id],
+    [arxivId, user?.id, router],
   );
 
   const loadInsights = useCallback(
@@ -404,7 +410,8 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
     setPipelineState("preparing");
     setPreparationError(null);
     try {
-      const result = await preparePaper(arxivId);
+      const target = notCatalogued ? (await ingestPaper(arxivId)).arxiv_id : arxivId;
+      const result = await preparePaper(target);
       setPreparation(result);
       if (!result.parsed || !result.indexed) {
         setPipelineState("error");
@@ -417,7 +424,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
       }
       setPipelineState("ready");
       setPreparationError(null);
-      if (paper && !paper.raw_text && !sections.length) {
+      if (notCatalogued || (paper && !paper.raw_text && !sections.length)) {
         // Refresh the reader once the previously unavailable full text is ready.
         void loadPaper();
       } else if (paper) {
@@ -775,7 +782,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
           <button
             type="button"
             onClick={() => void handlePrepare()}
-            disabled={pipelineState === "preparing" || paperLoading || !paper}
+            disabled={pipelineState === "preparing" || paperLoading || (!paper && !notCatalogued)}
             title={
               pipelineState === "ready"
                 ? "Check preparation and indexing status"
@@ -818,6 +825,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
           <PaperReaderSkeleton />
         </div>
       )}
+      {notCatalogued && <p className="mx-auto max-w-[1440px] p-6">Not yet in catalog. Prepare this paper to add it.</p>}
       {paperError && (
         <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-7 lg:px-10">
           <ErrorBanner

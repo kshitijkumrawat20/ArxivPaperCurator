@@ -43,7 +43,7 @@ class ResearchRadarService:
         for topic in request.topics:
             try:
                 result = self.discovery.search(
-                    query=topic,
+                    query=topic, match_any=True,
                     size=request.per_topic_candidate_limit,
                     from_=0,
                     categories=request.categories or None,

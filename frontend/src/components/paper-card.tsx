@@ -9,6 +9,13 @@ import { InlineMathContent } from "@/components/markdown-content";
 import { GitHubIcon, HuggingFaceIcon } from "@/components/brand-icons";
 import { PaperThumbnail } from "@/components/paper-thumbnail";
 
+// Some arXiv titles contain adjacent styled and plain copies of a math expression.
+function displayTitle(title: string) {
+  return title.replace(/([\u{1D400}-\u{1D7FF}]+(?:\s*\d+)?)\s+([\p{L}\d]+(?:\s*\d+)?)/gu,
+    (original, styled: string, plain: string) =>
+      styled.normalize("NFKC").replace(/\s/g, "") === plain.replace(/\s/g, "") ? plain : original);
+}
+
 function authorsOf(authors: PaperPreview["authors"]) {
   return !authors ? [] : Array.isArray(authors) ? authors : authors.split(/\s*,\s*/).filter(Boolean);
 }
@@ -51,7 +58,7 @@ export function PaperCard({ paper, index, onSelectMethod }: Readonly<{ paper: Pa
             <span className="journal-id">arXiv:{paper.arxiv_id}</span>
             {typeof index === "number" && <span className="sr-only">Paper {index + 1}</span>}
           </div>
-          <h2><Link href={href}><InlineMathContent>{paper.title}</InlineMathContent></Link></h2>
+          <h2><Link href={href}><InlineMathContent>{displayTitle(paper.title)}</InlineMathContent></Link></h2>
           <p className="journal-byline" title={authors.join(", ")}>
             {authors.slice(0,3).join(", ") || "Unknown authors"}
             {authors.length > 3 && <span> +{authors.length - 3} more</span>}
