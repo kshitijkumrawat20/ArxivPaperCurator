@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from src.config import get_cors_origins, get_settings
 from src.db.factory import make_database
-from src.routers import hybrid_search, paper, ping, agentic_ask, user
+from src.routers import billing, hybrid_search, paper, ping, agentic_ask, user
 from src.routers.ask import ask_router, stream_router
 from src.services.arxiv.factory import make_arxiv_client
 from src.services.embeddings.factory import make_embeddings_service
@@ -139,6 +139,7 @@ app.include_router(hybrid_search.router, prefix="/api/v1")  # Hybrid search supp
 app.include_router(paper.router, prefix="/api/v1")  # Paper metadata list and detail endpoints
 app.include_router(agentic_ask.router)  # Agentic RAG endpoint for question answering
 app.include_router(user.router)
+app.include_router(billing.router, prefix="/api/v1")
 
 
 if __name__ == "__main__":

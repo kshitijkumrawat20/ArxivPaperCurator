@@ -261,6 +261,13 @@ class Settings(BaseConfigSettings):
     environment: Literal["development","staging","production"] = "development"
     service_name: str = "rag_api"
 
+    dodo_payments_api_key: str = ""
+    dodo_payments_environment: Literal["test_mode", "live_mode"] = "test_mode"
+    dodo_payments_webhook_key: str = ""
+    dodo_payments_return_url: str = "https://arxiv-paper-curator.vercel.app/pricing?checkout=success"
+    dodo_product_starter_id: str = ""
+    dodo_product_researcher_id: str = ""
+
     # PostgreSQL database settings
     # postgres_database_url: str = "postgresql://rag_user:rag_passward@localhost:5432/rag_db"
     postgres_database_url: str 

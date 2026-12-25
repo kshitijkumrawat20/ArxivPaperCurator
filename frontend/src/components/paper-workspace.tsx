@@ -47,6 +47,7 @@ import { SavedPaperButton } from "@/components/saved-paper-button";
 import { DeepDiveSkeleton, PaperReaderSkeleton } from "@/components/skeletons";
 import {
   ApiError,
+  isOutOfCredits,
   ingestPaper,
   askAboutPaper,
   getDeepDive,
@@ -96,6 +97,7 @@ interface AskTurn {
   id: string;
   question: string;
   response?: PaperAskResponse;
+  needsCredits?: boolean;
   error?: string;
 }
 
@@ -220,6 +222,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   const [preparationError, setPreparationError] = useState<string | null>(null);
   const [brief, setBrief] = useState<DeepDiveResponse | null>(null);
   const [briefError, setBriefError] = useState<string | null>(null);
+  const [briefNeedsCredits, setBriefNeedsCredits] = useState(false);
   const [insights, setInsights] = useState<PaperInsights | null>(null);
   const [insightsLoading, setInsightsLoading] = useState(true);
   const [insightsGenerating, setInsightsGenerating] = useState(false);
@@ -455,6 +458,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
     }
     chooseView("brief");
     setBriefError(null);
+    setBriefNeedsCredits(false);
     if (pipelineState !== "ready") {
       setPipelinePhase("preparing");
       const prepared = await performPreparation();
@@ -468,8 +472,10 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
       const result = await getDeepDive(arxivId);
       setBrief(result);
       setBriefError(null);
+      setBriefNeedsCredits(false);
     } catch (error) {
       setBriefError(getErrorMessage(error));
+      setBriefNeedsCredits(isOutOfCredits(error));
     } finally {
       setPipelinePhase(null);
     }
@@ -522,7 +528,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
       const message = getErrorMessage(error);
       setAskTurns((current) =>
         current.map((turn) =>
-          turn.id === turnId ? { ...turn, error: message } : turn,
+          turn.id === turnId ? { ...turn, error: message, needsCredits: isOutOfCredits(error) } : turn,
         ),
       );
     } finally {
@@ -539,7 +545,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
     setAskTurns((current) =>
       current.map((turn) =>
         turn.id === turnId
-          ? { ...turn, error: undefined, response: undefined }
+          ? { ...turn, error: undefined, needsCredits: false, response: undefined }
           : turn,
       ),
     );
@@ -559,7 +565,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
       const message = getErrorMessage(error);
       setAskTurns((current) =>
         current.map((turn) =>
-          turn.id === turnId ? { ...turn, error: message } : turn,
+          turn.id === turnId ? { ...turn, error: message, needsCredits: isOutOfCredits(error) } : turn,
         ),
       );
     } finally {
@@ -1464,12 +1470,19 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                         />
                       )}
                       {briefError && (
-                        <ErrorBanner
-                          title="Deep Dive generation failed"
-                          message={briefError}
-                          onRetry={() => void generateBrief()}
-                          retryLabel="Retry Deep Dive"
-                        />
+                        <div className="space-y-2">
+                          <ErrorBanner
+                            title="Deep Dive generation failed"
+                            message={briefError}
+                            onRetry={() => void generateBrief()}
+                            retryLabel="Retry Deep Dive"
+                          />
+                          {briefNeedsCredits && (
+                            <Link href="/pricing" className="inline-block text-xs text-cyan-300 underline">
+                              Buy credits
+                            </Link>
+                          )}
+                        </div>
                       )}
 
                       {brief && (
@@ -1698,6 +1711,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                                 retryLabel="Retry question"
                               />
                             )}
+                            {turn.error && turn.needsCredits && <Link href="/pricing" className="text-cyan-300 underline">Buy credits</Link>}
                             {turn.response && (
                               <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
                                 <div className="mb-2 flex justify-end">

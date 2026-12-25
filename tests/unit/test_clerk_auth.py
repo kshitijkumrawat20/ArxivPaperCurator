@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from src import dependencies
 from src.dependencies import AuthenticatedUser
+from src.models.billing import CreditTransaction
 from src.models.user_profile import UserProfile
 
 
@@ -72,6 +73,7 @@ def test_optional_user_rejects_invalid_token():
 def profile_session():
     engine = create_engine("sqlite:///:memory:")
     UserProfile.__table__.create(engine)
+    CreditTransaction.__table__.create(engine)
     session = sessionmaker(bind=engine)()
     try:
         yield session
@@ -80,7 +82,7 @@ def profile_session():
         engine.dispose()
 
 
-def test_profile_is_created_and_credits_reset_after_24_hours(profile_session):
+def test_signup_credits_do_not_reset_after_24_hours(profile_session):
     user = AuthenticatedUser(user_id="user-789", email="first@example.com")
 
     profile = dependencies.ensure_user_profile(profile_session, user)
@@ -98,12 +100,12 @@ def test_profile_is_created_and_credits_reset_after_24_hours(profile_session):
         profile_session,
         AuthenticatedUser(user_id="user-789", email="updated@example.com"),
     )
-    assert refreshed.daily_credits_remaining == 10
+    assert refreshed.daily_credits_remaining == 2
     assert refreshed.email == "updated@example.com"
     reset_at = refreshed.credits_reset_at
     if reset_at.tzinfo is None:
         reset_at = reset_at.replace(tzinfo=timezone.utc)
-    assert reset_at > datetime.now(timezone.utc)
+    assert reset_at < datetime.now(timezone.utc)
 
 
 def test_deduct_user_credit_returns_429_when_daily_balance_is_empty(profile_session):
@@ -116,7 +118,7 @@ def test_deduct_user_credit_returns_429_when_daily_balance_is_empty(profile_sess
         dependencies.deduct_user_credit(profile_session, user)
 
     assert error.value.status_code == 429
-    assert int(error.value.headers["Retry-After"]) > 0
+    assert error.value.detail["code"] == "credits_exhausted"
 
 
 def test_deduct_user_credit_decrements_only_the_authenticated_profile(profile_session):
@@ -155,6 +157,7 @@ def test_completed_copilot_sync_and_stream_persist_credits(tmp_path, monkeypatch
 
     engine = create_engine(f"sqlite:///{tmp_path / 'credits.db'}")
     UserProfile.__table__.create(engine)
+    CreditTransaction.__table__.create(engine)
     sessions = sessionmaker(engine)
     app = FastAPI()
     app.include_router(ask_router)

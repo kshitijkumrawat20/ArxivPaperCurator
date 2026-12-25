@@ -25,6 +25,7 @@ import { MarkdownContent } from "@/components/markdown-content";
 import styles from "./copilot.module.css";
 import {
   ApiError,
+  isOutOfCredits,
   askAgentic,
   streamAsk,
   submitFeedback,
@@ -44,6 +45,7 @@ interface ChatMessage {
   pending?: boolean;
   error?: string;
   requiresSignIn?: boolean;
+  needsCredits?: boolean;
   feedback?: -1 | 1;
 }
 
@@ -144,6 +146,7 @@ export default function CopilotPage() {
       traceId: null,
       error: undefined,
       requiresSignIn: false,
+      needsCredits: false,
       pending: true,
     }));
     try {
@@ -175,6 +178,7 @@ export default function CopilotPage() {
       updateAssistant((message) => ({
         ...message,
         error: explainError(error),
+        needsCredits: isOutOfCredits(error),
         requiresSignIn: error instanceof ApiError && error.status === 401,
         pending: false,
       }));
@@ -383,6 +387,7 @@ export default function CopilotPage() {
                 {!message.pending && (message.error || !message.content) && (
                   <div className={`studio-panel ${styles.problem}`} role="alert">
                     <p>{message.error || "Copilot returned no answer. Try asking a more specific question."}</p>
+                    {message.needsCredits && <Link href="/pricing" className="text-cyan-300 underline">Buy credits</Link>}
                     {message.requiresSignIn && (
                       <SignInButton mode="modal" fallbackRedirectUrl="/copilot">
                         <button type="button">Sign in</button>

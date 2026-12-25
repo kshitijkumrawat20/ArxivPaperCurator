@@ -33,6 +33,8 @@ def client(mock_agentic_rag_service):
     def override_get_agentic_rag_service():
         return mock_agentic_rag_service
 
+    # This suite exercises agent behavior; billing has its own signed-in integration tests.
+    app.dependency_overrides[dependencies.consume_user_credit] = lambda: None
     app.dependency_overrides[dependencies.get_agentic_rag_service] = override_get_agentic_rag_service
 
     yield TestClient(app)

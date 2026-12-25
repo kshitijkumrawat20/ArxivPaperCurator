@@ -6,6 +6,7 @@ from typing import Dict, List
 from src.exception import LLMException
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from src.config import get_settings
 from src.dependencies import consume_user_credit, credit_on_success, CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep
 from src.schema.api.ask import AskRequest, AskResponse
@@ -217,7 +218,7 @@ async def ask_question_stream(
                             yield f"data: {json.dumps({'chunk': chunk + ' '})}\n\n"
 
                         # Send completion signal with just the final answer
-                        debit()
+                        await run_in_threadpool(debit)
                         yield f"data: {json.dumps({'answer': cached_response.answer, 'done': True})}\n\n"
                         return
 
@@ -227,7 +228,7 @@ async def ask_question_stream(
                 )
 
                 if not chunks:
-                    debit()
+                    await run_in_threadpool(debit)
                     yield f"data: {json.dumps({'answer': 'No relevant information found.', 'sources': [], 'done': True})}\n\n"
                     return
 
@@ -257,7 +258,7 @@ async def ask_question_stream(
 
                         if chunk.get("done", False):
                             rag_tracer.end_generation(gen_span, full_response, get_settings().selected_llm_model)
-                            debit()
+                            await run_in_threadpool(debit)
                             yield f"data: {json.dumps({'answer': full_response, 'done': True})}\n\n"
                             break
 

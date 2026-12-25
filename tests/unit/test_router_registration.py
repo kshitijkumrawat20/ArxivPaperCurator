@@ -15,3 +15,7 @@ def test_paper_list_and_detail_routes_are_registered():
     assert "/api/v1/me/saved-papers/{arxiv_id}" in registered_routes
     assert "/api/v1/me/projects" in registered_routes
     assert "/api/v1/me/projects/{project_id}" in registered_routes
+    assert "/api/v1/billing/packs" in registered_routes
+    assert "/api/v1/billing/checkout" in registered_routes
+    assert "/api/v1/billing/history" in registered_routes
+    assert "/api/v1/billing/webhooks/dodo" in registered_routes

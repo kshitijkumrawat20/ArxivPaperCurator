@@ -581,7 +581,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers,
     cache: "no-store",
   });
-  if (typeof window !== "undefined" && consumesCredit(init?.method, path)) {
+  if (typeof window !== "undefined" && response.ok && consumesCredit(init?.method, path)) {
     window.dispatchEvent(new Event("curator:workspace-refresh"));
   }
   if (!response.ok) {
@@ -602,7 +602,7 @@ function consumesCredit(method: string | undefined, path: string): boolean {
   if ((method ?? "GET").toUpperCase() !== "POST") return false;
   return (
     path === "/ask" || path === "/ask-agentic" ||
-    /^\/papers\/[^/]+\/(?:prepare|deep-dive)$/.test(path)
+    /^\/papers\/[^/]+\/(?:ask|deep-dive)$/.test(path)
   );
 }
 
@@ -830,4 +830,38 @@ export function removeSavedProject(projectId: string): Promise<void> {
   return request<void>(`/me/projects/${encodeURIComponent(projectId)}`, {
     method: "DELETE",
   });
+}
+
+export interface CreditPack {
+  pack_id: "starter" | "researcher";
+  name: string;
+  credits: number;
+  amount_cents: number;
+  currency: string;
+}
+
+export interface CreditActivity {
+  id: string;
+  type: string;
+  delta: number;
+  balance_after: number;
+  created_at: string;
+  session_id: string | null;
+  pack_id?: string | null;
+}
+
+export const getCreditPacks = (signal?: AbortSignal) =>
+  request<{ balance: number | null; packs: CreditPack[] }>("/billing/packs", { signal });
+export const getCreditHistory = (signal?: AbortSignal) => request<CreditActivity[]>("/billing/history", { signal });
+export const buyCreditPack = (pack_id: CreditPack["pack_id"]) =>
+  request<{ checkout_url: string; session_id: string }>("/billing/checkout", {
+    method: "POST", body: JSON.stringify({ pack_id }),
+  });
+
+export function isOutOfCredits(error: unknown): boolean {
+  if (!(error instanceof ApiError) || typeof error.detail !== "object" || error.detail === null) {
+    return false;
+  }
+  const detail = error.detail as { code?: string; detail?: { code?: string } };
+  return (detail.detail?.code ?? detail.code) === "credits_exhausted";
 }

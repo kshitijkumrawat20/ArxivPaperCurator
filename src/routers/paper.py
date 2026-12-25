@@ -401,7 +401,7 @@ def research_radar(
 @router.post(
     "/{arxiv_id}/prepare",
     response_model=PaperPreparationResponse,
-    dependencies=[Depends(get_current_user), Depends(rate_limit("paper")), Depends(consume_user_credit, scope="function")],
+    dependencies=[Depends(get_current_user), Depends(rate_limit("paper"))],
 )
 async def prepare_paper(
     arxiv_id: str,
@@ -492,7 +492,7 @@ async def paper_deep_dive(
         raise HTTPException(status_code=503, detail={"code": "brief_persistence_unavailable", "message": str(exc)}) from exc
 
 
-@router.post("/{arxiv_id}/ask", response_model=PaperAskResponse, dependencies=[Depends(get_current_user), Depends(rate_limit("llm"))])
+@router.post("/{arxiv_id}/ask", response_model=PaperAskResponse, dependencies=[Depends(get_current_user), Depends(rate_limit("llm")), Depends(consume_user_credit, scope="function")])
 async def ask_about_paper(
     request: PaperAskRequest,
     arxiv_id: str,

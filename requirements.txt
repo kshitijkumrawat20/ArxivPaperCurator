@@ -1,3 +1,5 @@
 fastapi
 python-telegram-bot>=21.0,<22.0
 langchain-aws>=1,<2
+
+dodopayments[webhooks]>=1.132.0

@@ -1,6 +1,5 @@
 from functools import lru_cache
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Generator, Optional
 from urllib.parse import urlsplit
 
@@ -26,6 +25,8 @@ from src.services.telegram.bot import TelegramBot
 from src.services.agents.agentic_rag import AgenticRAGService
 from src.services.agents.factory import make_agentic_rag_service
 from src.models.user_profile import UserProfile
+from src.models.billing import CreditTransaction
+from src.services.billing.ledger import lock_profile, record_change
 
 
 @dataclass(frozen=True)
@@ -120,89 +121,48 @@ def get_current_user(user: Annotated[AuthenticatedUser | None, Depends(get_optio
 
 
 def ensure_user_profile(db: SQLAlchemySession, user: AuthenticatedUser) -> UserProfile:
-    """Create the profile if missing and roll daily credits after each 24-hour window."""
-    now = datetime.now(timezone.utc)
-    profile = (
-        db.query(UserProfile)
-        .filter(UserProfile.user_id == user.user_id)
-        .with_for_update()
-        .one_or_none()
-    )
+    """Grant signup credits once, or record the unchanged opening balance of a legacy account."""
+    profile = lock_profile(db, user.user_id)
     if profile is None:
-        profile = UserProfile(
-            user_id=user.user_id,
-            email=user.email,
-            daily_credits_remaining=10,
-            credits_reset_at=now + timedelta(days=1),
-        )
-        db.add(profile)
         try:
-            db.commit()
+            with db.begin_nested():
+                profile = UserProfile(user_id=user.user_id, email=user.email, daily_credits_remaining=0)
+                db.add(profile)
+                db.flush()
+                record_change(db, profile, 10, "signup_grant")
         except IntegrityError:
-            db.rollback()
-            profile = (
-                db.query(UserProfile)
-                .filter(UserProfile.user_id == user.user_id)
-                .with_for_update()
-                .one_or_none()
-            )
+            profile = lock_profile(db, user.user_id)
             if profile is None:
                 raise
-        return profile
-
-    changed = False
-    if user.email and profile.email != user.email:
+    elif not db.query(CreditTransaction.id).filter_by(user_id=user.user_id).first():
+        opening = profile.daily_credits_remaining
+        profile.daily_credits_remaining = 0
+        record_change(db, profile, opening, "adjustment", details={"reason": "opening_balance"})
+    if user.email:
         profile.email = user.email
-        changed = True
-    reset_at = profile.credits_reset_at
-    if reset_at.tzinfo is None:
-        reset_at = reset_at.replace(tzinfo=timezone.utc)
-    if now >= reset_at:
-        profile.daily_credits_remaining = 10
-        profile.credits_reset_at = now + timedelta(days=1)
-        changed = True
-    if changed:
-        db.commit()
+    db.commit()
     return profile
 
 
 def _available_credit(db: SQLAlchemySession, user: AuthenticatedUser) -> UserProfile:
-    profile = ensure_user_profile(db, user)
-    profile = (
-        db.query(UserProfile)
-        .filter(UserProfile.user_id == user.user_id)
-        .populate_existing()
-        .with_for_update()
-        .one()
-    )
+    ensure_user_profile(db, user)
+    profile = lock_profile(db, user.user_id)
     if profile.daily_credits_remaining <= 0:
-        reset_at = profile.credits_reset_at
-        if reset_at.tzinfo is None:
-            reset_at = reset_at.replace(tzinfo=timezone.utc)
-        retry_after = max(1, int((reset_at - datetime.now(timezone.utc)).total_seconds()))
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={
-                "code": "daily_credits_exhausted",
-                "message": "Daily research credits are exhausted",
-                "credits_reset_at": reset_at.isoformat(),
-            },
-            headers={"Retry-After": str(retry_after)},
-        )
+        raise HTTPException(status_code=429, detail={
+            "code": "credits_exhausted", "message": "Your research credits are exhausted. Add credits to continue."
+        })
     return profile
 
 
 def deduct_user_credit(db: SQLAlchemySession, user: AuthenticatedUser) -> UserProfile:
     profile = _available_credit(db, user)
-    profile.daily_credits_remaining -= 1
+    record_change(db, profile, -1, "usage_debit")
     db.commit()
     return profile
 
 
-def credit_on_success(request: Request, user: Annotated[AuthenticatedUser | None, Depends(get_optional_user)]):
+def credit_on_success(request: Request, user: Annotated[AuthenticatedUser, Depends(get_current_user)]):
     """Check admission now and debit in a fresh session before delivering success."""
-    if user is None:
-        return lambda: None
     database = get_database(request)
     with database.get_session() as db:
         _available_credit(db, user)
@@ -216,7 +176,7 @@ def credit_on_success(request: Request, user: Annotated[AuthenticatedUser | None
 
 def consume_user_credit(
     request: Request,
-    user: Annotated[AuthenticatedUser | None, Depends(get_optional_user)],
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
 ) -> Generator[None, None, None]:
     """Check admission, then debit only after a valid, successful handler response."""
     debit = credit_on_success(request, user)

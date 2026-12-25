@@ -15,6 +15,7 @@ import {
   MessageSquareText,
   Search,
   Trophy,
+  Wallet,
   X,
 } from "lucide-react";
 import { CuratorMark } from "@/components/brand-icons";
@@ -37,6 +38,7 @@ const navigation = [
   { href: "/copilot", label: "Copilot", detail: "Ask questions across papers", icon: MessageSquareText },
   { href: "/tasks", label: "Leaderboards", detail: "Compare tasks and benchmarks", icon: Trophy },
   { href: "/match", label: "Project Matcher", detail: "Find papers for your project", icon: FlaskConical },
+  { href: "/pricing", label: "Pricing", detail: "View credit packs and activity", icon: Wallet },
   { href: "/saved", label: "Saved papers", detail: "Open your personal library", icon: Bookmark },
 ];
 
@@ -328,7 +330,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             </Link>
             {!user && authLoading ? <span aria-label="Loading account" className="inline-block h-8 w-28" /> : user ? (
               <>
-                <span className="credit-count">{profile?.daily_credits_remaining ?? (authLoading ? "…" : "—")}/10 credits</span>
+                <Link href="/pricing" className="credit-count">{profile?.daily_credits_remaining ?? (authLoading ? "…" : "—")} credits</Link>
                 <UserButton />
               </>
             ) : (
@@ -367,7 +369,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             ))}
           </nav>
           <div className="drawer-account">
-            {!user && authLoading ? <span aria-label="Loading account" className="inline-block h-8 w-28" /> : user ? <><span>{user.primaryEmailAddress?.emailAddress}</span><small>{profile?.daily_credits_remaining ?? "—"}/10 credits</small></> :
+            {!user && authLoading ? <span aria-label="Loading account" className="inline-block h-8 w-28" /> : user ? <><span>{user.primaryEmailAddress?.emailAddress}</span><Link href="/pricing" onClick={() => setSidebarOpen(false)}>{profile?.daily_credits_remaining ?? "—"} credits</Link></> :
               <SignUpButton mode="modal" fallbackRedirectUrl="/discover">
                 <button type="button" className="studio-button" onClick={() => setSidebarOpen(false)}>Create an account</button>
               </SignUpButton>}

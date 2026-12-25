@@ -19,7 +19,7 @@ export default function LoginPage() {
           <CuratorMark size={44} className="mx-auto mb-5 text-cyan-300" />
           <h1 className="font-serif text-[34px] leading-tight">Sign in to Curator</h1>
           <p className="studio-description mb-7">
-            Save papers and projects, and keep your daily research credits in sync
+            Save papers and projects, and keep your research credits in sync
             across devices.
           </p>
           <AuthButtons />

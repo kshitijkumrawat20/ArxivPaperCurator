@@ -140,6 +140,7 @@ class PostgresSQLDatabase(BaseDatabase):
             import src.models.paper_insight  # noqa: F401
             import src.models.saved_paper  # noqa: F401
             import src.models.saved_project  # noqa: F401
+            import src.models.billing  # noqa: F401
             import src.models.user_profile  # noqa: F401
 
             Base.metadata.create_all(bind = self.engine) # Create all tables defined in the SQLAlchemy models if they do not already exist in the database.Base is the declarative base class that contains the metadata for all the models.
