@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { CuratorMark } from "@/components/brand-icons";
 import Link from "next/link";
 import { AuthButtons } from "@/components/auth-buttons";
+import { BRAND_NAME } from "@/lib/brand";
 
 export default function LoginPage() {
   return (
@@ -17,9 +18,9 @@ export default function LoginPage() {
         </Link>
         <section className="studio-panel p-7 text-center sm:p-9">
           <CuratorMark size={44} className="mx-auto mb-5 text-cyan-300" />
-          <h1 className="font-serif text-[34px] leading-tight">Sign in to Curator</h1>
+          <h1 className="font-serif text-[34px] leading-tight">Sign in to {BRAND_NAME}</h1>
           <p className="studio-description mb-7">
-            Save papers and projects, and keep your research credits in sync
+            Save AI research papers and projects, and keep your research credits in sync
             across devices.
           </p>
           <AuthButtons />

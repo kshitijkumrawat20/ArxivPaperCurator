@@ -2,9 +2,11 @@
 
 import { SignInButton } from "@clerk/nextjs";
 import { Check, Loader2, RefreshCw, Sparkles, Wallet } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { buyCreditPack, getCreditHistory, getCreditPacks, type CreditActivity, type CreditPack } from "@/lib/api";
+import { BRAND_NAME } from "@/lib/brand";
 
 const DEFAULT_PACKS: CreditPack[] = [
   { pack_id: "starter", name: "Starter Pack", credits: 150, amount_cents: 900, currency: "USD" },
@@ -34,7 +36,7 @@ function formatPackLabel(row: CreditActivity): string {
 
 function formatEffectiveRate(amountCents: number, credits: number): string {
   const rate = amountCents / 100 / credits;
-  return `$${rate.toFixed(rate < 0.05 ? 3 : 2)} / credit`;
+  return `$${Number(rate.toFixed(4))} / credit`;
 }
 
 export default function PricingPage() {
@@ -167,9 +169,9 @@ export default function PricingPage() {
         <p className="studio-kicker flex items-center gap-2">
           <Wallet size={14} /> One-time credit packs
         </p>
-        <h1 className="studio-title">Research credits</h1>
+        <h1 className="studio-title">{BRAND_NAME} credits</h1>
         <p className="studio-description">
-          Pay as you go with no recurring subscription. Buy a pack once and use your credits at your own pace — credits never expire.
+          Pay as you go across {BRAND_NAME}&apos;s grounded RAG Copilot, Ask Paper, and Deep Dive briefs. Buy a pack once and use your credits at your own pace — credits never expire.
         </p>
         {user && balance !== null && (
           <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 px-3.5 py-1.5 font-mono text-xs text-cyan-300">
@@ -208,7 +210,7 @@ export default function PricingPage() {
           </p>
           <p className="mb-3 text-sm text-zinc-300">10 starter credits</p>
           <p className="mb-6 text-xs leading-relaxed text-zinc-400">
-            Try Research Copilot, Ask this paper, and Deep Dive briefs as soon as you sign in.
+            Try {BRAND_NAME} Copilot, Ask this paper, and Deep Dive briefs as soon as you sign in.
           </p>
           {!user && !authLoading ? (
             <SignInButton mode="modal" fallbackRedirectUrl="/pricing">
@@ -299,7 +301,11 @@ export default function PricingPage() {
           </div>
         </div>
         <p className="mt-4 text-xs text-zinc-400">
-          Credits are only deducted when an answer succeeds and never expire.
+          Credits are only deducted when an answer succeeds and never expire. Payments and invoicing are processed by{" "}
+          <strong className="font-medium text-zinc-300">Dodo Payments</strong>. Review our{" "}
+          <Link href="/refund-policy" className="text-cyan-300 hover:underline">Refund Policy</Link>,{" "}
+          <Link href="/terms" className="text-cyan-300 hover:underline">Terms</Link>, and{" "}
+          <Link href="/contact" className="text-cyan-300 hover:underline">Contact</Link> pages for support.
         </p>
       </section>
 

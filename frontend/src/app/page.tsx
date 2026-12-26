@@ -93,7 +93,7 @@ export default function HomePage() {
       <header className="catalog-intro">
         <div className="intro-copy">
           <h1>Explore AI <em>research.</em></h1>
-          <p>Find papers, explore their code, and compare benchmark results.</p>
+          <p>Discover AI research papers, query the grounded RAG Copilot, read parsed papers, compare leaderboards, and match papers to your project.</p>
           <form action="/discover" method="get" role="search" className="journal-search">
             <Search size={19} aria-hidden="true" />
             <label htmlFor="catalog-search" className="sr-only">Search the research catalog</label>

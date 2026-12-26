@@ -30,6 +30,7 @@ import {
   type HealthResponse,
   type MetadataPaper,
 } from "@/lib/api";
+import { ARXIV_DISCLAIMER, BRAND_NAME, BRAND_TAGLINE, SUPPORT_EMAIL } from "@/lib/brand";
 import { useAuth } from "@/components/auth-provider";
 
 const navigation = [
@@ -44,9 +45,9 @@ const navigation = [
 
 function Wordmark({ onClick }: { onClick?: () => void }) {
   return (
-    <Link href="/" onClick={onClick} className="journal-brand" aria-label="ArXiv Paper Curator home">
+    <Link href="/" onClick={onClick} className="journal-brand" aria-label={`${BRAND_NAME} home`}>
       <CuratorMark size={30} />
-      <span>ArXiv <em>Paper Curator</em></span>
+      <span><span className="brand-ai">AI</span>rXiv</span>
     </Link>
   );
 }
@@ -347,6 +348,25 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         </div>
       </header>
       <main id="workspace-main" tabIndex={-1}>{children}</main>
+      <footer className="journal-footer">
+        <div className="journal-footer-inner">
+          <div className="journal-footer-brand">
+            <Link href="/" className="journal-footer-name">
+              <span className="brand-ai">AI</span>rXiv
+            </Link>
+            <p className="journal-footer-tagline">{BRAND_TAGLINE}</p>
+            <p className="journal-footer-disclaimer">{ARXIV_DISCLAIMER}</p>
+          </div>
+          <nav aria-label="Footer links" className="journal-footer-links">
+            <Link href="/pricing">Pricing</Link>
+            <Link href="/terms">Terms</Link>
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/refund-policy">Refund Policy</Link>
+            <Link href="/contact">Contact</Link>
+            <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+          </nav>
+        </div>
+      </footer>
       <dialog ref={sidebarRef} id="workspace-sidebar" aria-label="Workspace navigation"
         onClick={event => { if (event.target === event.currentTarget) setSidebarOpen(false); }}
         onCancel={() => setSidebarOpen(false)}>

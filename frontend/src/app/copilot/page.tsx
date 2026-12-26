@@ -22,6 +22,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { MarkdownContent } from "@/components/markdown-content";
+import { BRAND_NAME } from "@/lib/brand";
 import styles from "./copilot.module.css";
 import {
   ApiError,
@@ -301,11 +302,11 @@ export default function CopilotPage() {
         <div className={styles.welcome}>
           <header className={styles.intro}>
             <div className={`studio-kicker ${styles.kicker}`}>
-              <Sparkles size={17} /> Research Copilot
+              <Sparkles size={17} /> {BRAND_NAME} Copilot
             </div>
             <h1>What are you <em>researching?</em></h1>
             <p className="studio-description">
-              Ask a question across the catalog and explore the papers behind the answer.
+              Ask grounded RAG questions across {BRAND_NAME}&apos;s AI research paper catalog and trace every claim back to source papers.
             </p>
           </header>
           {composer}
@@ -338,7 +339,7 @@ export default function CopilotPage() {
         }}
       >
         <div className={styles.thread}>
-          <h1 className={`studio-kicker ${styles.heading}`}><Sparkles size={16} /> Research Copilot</h1>
+          <h1 className={`studio-kicker ${styles.heading}`}><Sparkles size={16} /> {BRAND_NAME} Copilot</h1>
           {messages.map(message => {
             if (message.role === "user") {
               return <h2 className={styles.question} key={message.id}>{message.content}</h2>;
