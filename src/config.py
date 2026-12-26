@@ -268,6 +268,10 @@ class Settings(BaseConfigSettings):
     dodo_product_starter_id: str = ""
     dodo_product_researcher_id: str = ""
 
+    sentry_dsn: str = ""
+    sentry_environment: str = "production"
+    sentry_traces_sample_rate: float = Field(default=0.1, ge=0.0, le=1.0)
+
     # PostgreSQL database settings
     # postgres_database_url: str = "postgresql://rag_user:rag_passward@localhost:5432/rag_db"
     postgres_database_url: str 

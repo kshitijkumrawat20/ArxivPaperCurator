@@ -45,6 +45,7 @@ import { ErrorBanner, ProgressList } from "@/components/request-status";
 import { PaperVoteButton } from "@/components/paper-vote-button";
 import { SavedPaperButton } from "@/components/saved-paper-button";
 import { DeepDiveSkeleton, PaperReaderSkeleton } from "@/components/skeletons";
+import { trackEvent } from "@/lib/analytics";
 import {
   ApiError,
   isOutOfCredits,
@@ -446,6 +447,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
       void openSignIn();
       return;
     }
+    trackEvent("paper_prepare_clicked");
     setPipelinePhase("preparing");
     await performPreparation();
     setPipelinePhase(null);
@@ -456,6 +458,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
       void openSignIn();
       return;
     }
+    trackEvent("deep_dive_started");
     chooseView("brief");
     setBriefError(null);
     setBriefNeedsCredits(false);
@@ -506,6 +509,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
     }
     const normalized = question.trim();
     if (!normalized || askLoading) return;
+    trackEvent("paper_ask_submitted");
     const turnId = `ask-${Date.now()}`;
     setAskInput("");
     setAskLoading(true);

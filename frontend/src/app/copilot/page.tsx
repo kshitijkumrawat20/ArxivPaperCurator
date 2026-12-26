@@ -22,6 +22,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { MarkdownContent } from "@/components/markdown-content";
+import { trackEvent } from "@/lib/analytics";
 import { BRAND_NAME } from "@/lib/brand";
 import styles from "./copilot.module.css";
 import {
@@ -195,6 +196,7 @@ export default function CopilotPage() {
     const userId = `user-${Date.now()}`;
     const assistantId = `assistant-${Date.now()}`;
     const requestMode = mode;
+    trackEvent("copilot_query_submitted", { mode: requestMode });
     followAnswer.current = true;
     setInput("");
     setFeedbackNotice(null);

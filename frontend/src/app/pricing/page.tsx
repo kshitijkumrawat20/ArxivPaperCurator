@@ -5,6 +5,7 @@ import { Check, Loader2, RefreshCw, Sparkles, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { trackEvent } from "@/lib/analytics";
 import { buyCreditPack, getCreditHistory, getCreditPacks, type CreditActivity, type CreditPack } from "@/lib/api";
 import { BRAND_NAME } from "@/lib/brand";
 
@@ -151,6 +152,7 @@ export default function PricingPage() {
 
   async function checkout(id: CreditPack["pack_id"]) {
     if (busy || !userId) return;
+    trackEvent("checkout_started", { pack_id: id });
     setBusy(id);
     setError("");
     try {

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "katex/dist/katex.min.css";
@@ -30,6 +31,9 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const simpleAnalyticsEnabled =
+    process.env.NEXT_PUBLIC_SIMPLE_ANALYTICS_ENABLED === "true";
+
   return (
     <html lang="en">
       <body>
@@ -38,6 +42,22 @@ export default function RootLayout({
             <AppShell>{children}</AppShell>
           </AuthProvider>
         </ClerkProvider>
+        {simpleAnalyticsEnabled && (
+          <>
+            <Script
+              src="https://scripts.simpleanalyticscdn.com/latest.js"
+              strategy="afterInteractive"
+            />
+            <noscript>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="https://queue.simpleanalyticscdn.com/noscript.gif"
+                alt=""
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+            </noscript>
+          </>
+        )}
       </body>
     </html>
   );

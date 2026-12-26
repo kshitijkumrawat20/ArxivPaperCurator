@@ -3,3 +3,4 @@ python-telegram-bot>=21.0,<22.0
 langchain-aws>=1,<2
 
 dodopayments[webhooks]>=1.132.0
+sentry-sdk[fastapi]>=3.1.0

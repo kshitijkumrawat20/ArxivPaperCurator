@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from src.config import get_cors_origins, get_settings
 from src.db.factory import make_database
+from src.observability.sentry import init_sentry
 from src.routers import billing, hybrid_search, paper, ping, agentic_ask, user
 from src.routers.ask import ask_router, stream_router
 from src.services.arxiv.factory import make_arxiv_client
@@ -115,6 +116,8 @@ async def lifespan(app: FastAPI):
     database.teardown()
     logger.info("API shutdown complete")
 
+
+init_sentry(get_settings())
 
 app = FastAPI(
     title="arXiv Paper Curator API",

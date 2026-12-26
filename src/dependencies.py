@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 import jwt
+import sentry_sdk
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientError
 from sqlalchemy.exc import IntegrityError
@@ -107,6 +108,8 @@ def get_optional_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     email = payload.get("email")
+    if sentry_sdk.is_initialized():
+        sentry_sdk.set_user({"id": user_id})
     return AuthenticatedUser(user_id=user_id, email=email if isinstance(email, str) else None)
 
 
