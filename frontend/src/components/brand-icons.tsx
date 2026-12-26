@@ -6,8 +6,27 @@ const icon = (size: number | undefined) => ({ width: size ?? 16, height: size ??
 export function CuratorMark({ size, ...props }: IconProps) {
   return (
     <svg {...icon(size)} viewBox="0 0 32 32" {...props}>
-      <path d="M2 6.5C6.8 6.5 11 7.8 15 11.2V28c-3.6-3.1-8.1-4.8-13-4.8zM30 6.5c-4.8 0-9 1.3-13 4.7V28c3.6-3.1 8.1-4.8 13-4.8z" fill="currentColor"/>
-      <path d="M7 2.4c3 .4 6.4 1.7 9 4.1 2.6-2.4 6-3.7 9-4.1v2.2c-3.2.8-6.2 2.2-9 4.6-2.8-2.4-5.8-3.8-9-4.6z" fill="currentColor"/>
+      <rect
+        x="2"
+        y="2"
+        width="28"
+        height="28"
+        rx="8"
+        fill="color-mix(in srgb, var(--accent, #97c5fb) 12%, var(--surface, #1b1c1d))"
+        stroke="color-mix(in srgb, var(--accent, #97c5fb) 38%, transparent)"
+        strokeWidth="1.3"
+      />
+      <path
+        d="M9.5 11.2L16 22.8l6.5-11.6"
+        stroke="var(--ink, #f3efe7)"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16 6.8l.75 1.85 1.85.75-1.85.75L16 12l-.75-1.85-1.85-.75 1.85-.75L16 6.8Z"
+        fill="var(--accent, #97c5fb)"
+      />
     </svg>
   );
 }

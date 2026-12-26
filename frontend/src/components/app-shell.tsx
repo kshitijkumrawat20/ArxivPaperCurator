@@ -43,11 +43,21 @@ const navigation = [
   { href: "/saved", label: "Saved papers", detail: "Open your personal library", icon: Bookmark },
 ];
 
-function Wordmark({ onClick }: { onClick?: () => void }) {
+function Wordmark({
+  onClick,
+  size = 25,
+  className = "journal-brand",
+}: {
+  onClick?: () => void;
+  size?: number;
+  className?: string;
+}) {
   return (
-    <Link href="/" onClick={onClick} className="journal-brand" aria-label={`${BRAND_NAME} home`}>
-      <CuratorMark size={30} />
-      <span><span className="brand-ai">AI</span>rXiv</span>
+    <Link href="/" onClick={onClick} className={className} aria-label={`${BRAND_NAME} home`}>
+      <CuratorMark size={size} className="brand-mark" />
+      <span className="brand-wordmark">
+        AI<em>rXiv</em>
+      </span>
     </Link>
   );
 }
@@ -351,9 +361,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
       <footer className="journal-footer">
         <div className="journal-footer-inner">
           <div className="journal-footer-brand">
-            <Link href="/" className="journal-footer-name">
-              <span className="brand-ai">AI</span>rXiv
-            </Link>
+            <Wordmark size={21} className="journal-footer-name" />
             <p className="journal-footer-tagline">{BRAND_TAGLINE}</p>
             <p className="journal-footer-disclaimer">{ARXIV_DISCLAIMER}</p>
           </div>

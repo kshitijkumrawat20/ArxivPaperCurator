@@ -28,11 +28,33 @@ h1 { font-weight: 500; letter-spacing: -.035em; }
   gap: clamp(16px, 3vw, 48px);
   white-space: nowrap;
 }
-.journal-brand { gap: 9px; color: var(--ink); font: 600 22px/1 var(--font-serif); letter-spacing: -.04em; }
-.journal-brand > span { padding-top: 5px; }
-.brand-ai { color: var(--accent); }
-.journal-brand em { font-weight: 450; }
-.journal-brand svg { flex: none; color: var(--accent); }
+.journal-brand {
+  gap: 10px;
+  color: var(--ink);
+  text-decoration: none;
+  transition: opacity .16s ease;
+}
+.journal-brand:hover { opacity: .88; }
+.brand-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: 23px;
+  letter-spacing: -.03em;
+  line-height: 1;
+  color: var(--ink);
+  padding-bottom: 1px;
+}
+.brand-wordmark em {
+  font-style: italic;
+  font-weight: 450;
+  color: var(--accent);
+  margin-left: .03em;
+}
+.brand-mark {
+  flex: none;
+}
 .journal-nav { height: 100%; gap: clamp(15px,1.7vw,30px); }
 .journal-nav a { display: flex; align-items: center; height: 100%; font-size: 13px; color: var(--muted); font-weight: 500; }
 .journal-nav a:hover, .shell-login:hover { color: var(--accent); }
@@ -131,8 +153,9 @@ body:has(:is(#workspace-sidebar, .command-sheet)[open]) { overflow: hidden; }
 }
 @media (max-width: 640px) {
   .journal-bar { gap: 5px; padding-inline: 14px; }
-  .journal-brand { font-size: 19px; gap: 6px; }
-  .journal-brand svg { width: 24px; }
+  .journal-brand { gap: 8px; }
+  .brand-wordmark { font-size: 21px; }
+  .journal-brand svg { width: 22px; height: 22px; }
   .journal-actions { gap: 3px; }
   .journal-actions :is(.credit-count,.shell-register,.journal-saved) { display: none; }
   .shell-login { color: var(--accent); padding-inline: 4px; }
@@ -141,8 +164,8 @@ body:has(:is(#workspace-sidebar, .command-sheet)[open]) { overflow: hidden; }
   .command-sheet footer { padding-inline: 13px; gap: 12px; }
 }
 @media (max-width: 375px) {
-  .journal-brand { font-size: 17px; }
-  .journal-brand svg { width: 21px; }
+  .brand-wordmark { font-size: 19px; }
+  .journal-brand svg { width: 20px; height: 20px; }
   .api-indicator { display: none; }
 }
 
@@ -417,11 +440,14 @@ body:has(:is(#workspace-sidebar, .command-sheet)[open]) { overflow: hidden; }
   gap: 4px;
 }
 .journal-footer-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   width: fit-content;
-  font: 600 18px/1.2 var(--font-serif);
-  letter-spacing: -.03em;
   color: var(--ink);
+  text-decoration: none;
 }
+.journal-footer-name .brand-wordmark { font-size: 19px; }
 .journal-footer-tagline {
   font-size: 12.5px;
   line-height: 1.5;
