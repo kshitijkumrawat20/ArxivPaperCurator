@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import sentry_sdk
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
@@ -61,23 +62,36 @@ def test_app_boots_cleanly_with_empty_sentry_dsn(monkeypatch):
             assert response.json()["status"] == "ok"
 
 
-def test_init_sentry_configures_fastapi_with_pii_disabled(monkeypatch):
-    init_mock = MagicMock()
-    monkeypatch.setattr(sentry_observability.sentry_sdk, "init", init_mock)
-
+def test_init_sentry_with_dsn_initializes_real_client_with_pii_disabled():
     settings = SimpleNamespace(
         sentry_dsn="https://public@example.ingest.sentry.io/1",
         sentry_environment="production",
         sentry_traces_sample_rate=0.1,
     )
-    assert sentry_observability.init_sentry(settings) is True
-    init_mock.assert_called_once()
-    kwargs = init_mock.call_args.kwargs
-    assert kwargs["dsn"] == "https://public@example.ingest.sentry.io/1"
-    assert kwargs["environment"] == "production"
-    assert kwargs["send_default_pii"] is False
-    assert callable(kwargs["traces_sampler"])
-    assert kwargs["before_send"] is sentry_observability.scrub_sentry_event
+    scope = sentry_sdk.get_global_scope()
+    previous = scope.client
+    with patch("sentry_sdk.client.make_transport", return_value=MagicMock()) as make_transport:
+        try:
+            assert sentry_observability.init_sentry(settings) is True
+            client = scope.client
+            assert client.is_active()
+            assert client.transport is make_transport.return_value
+            assert client.options["dsn"] == settings.sentry_dsn
+            assert client.options["environment"] == settings.sentry_environment
+            collection = client.options["data_collection"]
+            assert collection["user_info"] is False
+            assert collection["cookies"]["mode"] == collection["url_query_params"]["mode"] == "off"
+            assert collection["http_bodies"] == []
+            assert collection["gen_ai"] == {"inputs": False, "outputs": False}
+            assert callable(client.options["traces_sampler"])
+            assert client.options["before_send"] is sentry_observability.scrub_sentry_event
+            assert {"fastapi", "starlette"} <= client.integrations.keys()
+        finally:
+            if scope.client is not previous:
+                try:
+                    scope.client.close()
+                finally:
+                    scope.set_client(previous)
 
 
 def test_traces_sampler_drops_health_and_options_and_samples_api_routes():

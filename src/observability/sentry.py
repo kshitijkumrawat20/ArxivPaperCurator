@@ -129,7 +129,13 @@ def init_sentry(settings: Settings) -> bool:
             StarletteIntegration(),
             FastApiIntegration(),
         ],
-        send_default_pii=False,
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "url_query_params": {"mode": "off"},
+            "http_bodies": [],
+            "gen_ai": {"inputs": False, "outputs": False},
+        },
         traces_sampler=make_traces_sampler(sample_rate),
         before_send=scrub_sentry_event,
     )
