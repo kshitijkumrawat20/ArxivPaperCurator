@@ -36,6 +36,8 @@ h1 { font-weight: 500; letter-spacing: -.035em; }
 }
 .journal-brand:hover { opacity: .88; }
 .brand-wordmark {
+  position: relative;
+  top: .14em;
   display: inline-flex;
   align-items: baseline;
   font-family: var(--font-serif);
@@ -44,7 +46,6 @@ h1 { font-weight: 500; letter-spacing: -.035em; }
   letter-spacing: -.03em;
   line-height: 1;
   color: var(--ink);
-  padding-bottom: 1px;
 }
 .brand-wordmark em {
   font-style: italic;
