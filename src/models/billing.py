@@ -1,8 +1,17 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, Uuid, text
+from sqlalchemy import JSON, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, text
 from sqlalchemy.dialects.postgresql import JSONB
+
+try:
+    from sqlalchemy import Uuid
+except ImportError:  # Airflow 2.x pins SQLAlchemy 1.4.
+    from sqlalchemy.dialects.postgresql import UUID as _PG_UUID
+
+    class Uuid(_PG_UUID):
+        def __init__(self, as_uuid: bool = True, **kwargs):
+            super().__init__(as_uuid=as_uuid, **kwargs)
 
 from src.db.interfaces.postgresql import Base
 
