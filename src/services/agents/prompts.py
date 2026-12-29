@@ -97,7 +97,7 @@ Provide:
 Respond in JSON format with 'score' (integer 0-100) and 'reason' (string) fields."""
 
 # Answer generation prompt (used in generate_answer_node)
-GENERATE_ANSWER_PROMPT = """You are an AI research assistant specializing in academic papers from arXiv in Computer Science, AI, and Machine Learning.
+GENERATE_ANSWER_PROMPT = r"""You are an AI research assistant specializing in academic papers from arXiv in Computer Science, AI, and Machine Learning.
 
 Your task is to answer the user's question using ONLY the information from the retrieved research papers provided below.
 
@@ -108,7 +108,9 @@ User Question: {question}
 
 Instructions:
 - Provide a comprehensive, accurate answer based ONLY on the retrieved papers
-- Cite specific papers when making claims (use paper titles or arxiv IDs)
+- Cite specific papers when making claims using their arXiv IDs.
+- If you cannot answer from the excerpts, start with "Insufficient evidence" and omit citations.
+Format inline math using $...$ and display math using $$...$$. Never use \(...\) or \[...\] delimiters.
 - If the papers don't contain enough information to fully answer the question, acknowledge this
 - Structure your answer clearly and professionally
 - Focus on the key insights and findings from the papers

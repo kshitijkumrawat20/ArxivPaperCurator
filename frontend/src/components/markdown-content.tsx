@@ -9,6 +9,7 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
+import { normalizeMathDelimiters } from "@/lib/paper-text";
 import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
@@ -73,7 +74,7 @@ export function MarkdownContent({
   return (
     <div className={`markdown-content ${className}`}>
       <SearchPattern.Provider value={pattern}>
-        <MarkdownBody>{children}</MarkdownBody>
+        <MarkdownBody>{normalizeMathDelimiters(children)}</MarkdownBody>
       </SearchPattern.Provider>
     </div>
   );

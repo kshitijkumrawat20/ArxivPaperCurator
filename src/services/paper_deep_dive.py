@@ -92,6 +92,24 @@ class PaperDeepDiveService:
         self.ollama_client = ollama_client
         self.settings = settings or get_settings()
 
+    @classmethod
+    def restore(cls, repository, arxiv_id):
+        row = repository.latest(arxiv_id, PROMPT_VERSION)
+        if row is None:
+            return None
+        try:
+            brief = parse_brief(row.content)
+            # Older rows contain the verified excerpts but not the original context window.
+            contexts = row.content.get("_evidence_chunks") or [
+                {"chunk_id": ref.chunk_id, "section_name": ref.section_name or "", "chunk_text": ref.excerpt}
+                for ref in brief.evidence_references
+            ]
+            brief = cls._validate_references(brief, contexts)
+            return cls._response(arxiv_id, row.model, row.retrieval_mode, brief, contexts, True)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            logger.warning("Ignoring invalid stored Deep Dive for %s", arxiv_id)
+            return None
+
     async def generate(self, arxiv_id: str, request: PaperDeepDiveRequest) -> PaperDeepDiveResponse:
         model = getattr(self.settings, "selected_llm_model", "qwen2.5-coder:1.5b")
         paper = self.paper_repository.get_by_arxiv_id(arxiv_id)
@@ -194,7 +212,7 @@ class PaperDeepDiveService:
             raise PaperDeepDiveGenerationUnavailableError("Could not generate a valid structured paper brief") from exc
 
         try:
-            self.brief_repository.save(content=brief.model_dump(mode="json"), **cache_args)
+            self.brief_repository.save(content={**brief.model_dump(mode="json"), "_evidence_chunks": contexts}, **cache_args)
         except Exception as exc:
             raise PaperDeepDivePersistenceError("Brief generated, but could not be persisted") from exc
         return self._response(arxiv_id, model, retrieval_mode, brief, contexts, False)
@@ -243,7 +261,13 @@ class PaperDeepDiveService:
 
     @staticmethod
     def _validate_references(brief: PaperBriefContent, contexts: list[dict[str, str]]) -> PaperBriefContent:
-        by_id = {context["chunk_id"]: context for context in contexts}
+        by_id = {}
+        for context in contexts:
+            key = context["chunk_id"]
+            if key in by_id:
+                by_id[key] = {**context, "chunk_text": by_id[key]["chunk_text"] + "\n" + context["chunk_text"]}
+            else:
+                by_id[key] = context
         aliases = {f"E{i}": item for i, item in enumerate(contexts, 1)}
         valid_refs: list[DeepDiveEvidenceReference] = []
         removed = False

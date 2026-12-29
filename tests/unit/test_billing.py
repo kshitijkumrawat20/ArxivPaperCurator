@@ -15,6 +15,7 @@ from standardwebhooks import Webhook
 
 from src import dependencies
 from src.models.billing import BillingCheckout, CreditTransaction
+from src.models.paper_brief import PaperBrief
 from src.models.user_profile import UserProfile
 from src.routers import billing
 from src.services.billing import dodo_adapter
@@ -23,7 +24,7 @@ from src.services.billing import dodo_adapter
 @pytest.fixture
 def setup(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'billing.db'}")
-    for model in (UserProfile, BillingCheckout, CreditTransaction):
+    for model in (UserProfile, BillingCheckout, CreditTransaction, PaperBrief):
         model.__table__.create(engine)
     sessions = sessionmaker(engine)
     user = dependencies.AuthenticatedUser("reader", None)

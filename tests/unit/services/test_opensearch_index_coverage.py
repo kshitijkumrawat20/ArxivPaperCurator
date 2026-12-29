@@ -31,7 +31,7 @@ def test_chunk_counts_return_zero_for_papers_missing_from_index():
     assert counts == {"2501.00001": 3, "2501.00002": 0}
     request = client.client.search.call_args.kwargs
     assert request["index"] == "arxiv-papers-chunks"
-    assert request["body"]["query"]["terms"]["arxiv_id"] == [
+    assert request["body"]["query"]["bool"]["filter"][0]["terms"]["arxiv_id"] == [
         "2501.00001",
         "2501.00002",
     ]

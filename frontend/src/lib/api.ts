@@ -754,6 +754,10 @@ export function askAboutPaper(
   });
 }
 
+export function getCachedDeepDive(id: string, signal?: AbortSignal) {
+  return request<DeepDiveResponse>(`/papers/${encodeURIComponent(id)}/deep-dive`, { signal });
+}
+
 export function getDeepDive(
   id: string,
   payload: DeepDiveRequest = {},

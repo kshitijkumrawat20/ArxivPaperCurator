@@ -88,10 +88,35 @@ class OpenSearchClient:
             logger.error("Could not initialize metadata discovery index (%s)", type(exc).__name__)
             return False
 
+    def ensure_abstract_chunks(self, papers) -> int:
+        """Seed empty papers without racing the full indexer's deterministic chunk zero."""
+        from opensearchpy import helpers
+
+        docs = [build_metadata_document(paper) for paper in papers]
+        counts = self.get_chunk_counts_by_arxiv_ids(
+            [doc["arxiv_id"] for doc in docs], raise_errors=True, include_abstracts=True
+        )
+        actions = []
+        for doc in docs:
+            key = doc["arxiv_id"]
+            if counts[key]:
+                continue
+            text = f"{doc['title']}\nAuthors: {', '.join(doc['authors'])}\narXiv:{key}\n{doc['abstract']}"
+            source = {k: v for k, v in doc.items() if k != "pdf_url"}
+            source.update(chunk_text=text, section_title="Abstract", chunk_index=-1, chunk_word_count=len(text.split()))
+            actions.append({"_op_type": "create", "_index": self.index_name, "_id": key + ":0", "_source": source})
+        if not actions:
+            return 0
+        success, errors = helpers.bulk(self.client, actions, refresh=True, raise_on_error=False)
+        if any(item["create"].get("status") != 409 for item in errors):
+            raise RuntimeError("Failed to index one or more catalog abstracts")
+        return success
+
     def index_paper_metadata(self, paper: Any) -> bool:
         """Idempotently index one PostgreSQL paper using its exact arXiv ID."""
         try:
             doc = build_metadata_document(paper)
+            self.ensure_abstract_chunks([paper])
             response = self.client.index(index=self.metadata_index_name, id=doc["arxiv_id"], body=doc, refresh=True)
             return response.get("result") in {"created", "updated", "noop"}
         except Exception as exc:
@@ -102,6 +127,7 @@ class OpenSearchClient:
         """Bulk upsert metadata documents, returning per-record failures for retry."""
         from opensearchpy import helpers
 
+        self.ensure_abstract_chunks(papers)
         actions = [build_metadata_index_action(paper, self.metadata_index_name) for paper in papers]
         success, failed = helpers.bulk(self.client, actions, refresh=True, raise_on_error=False)
         return {"success": success, "failed": len(failed), "errors": failed}
@@ -367,7 +393,12 @@ class OpenSearchClient:
                 }
             }
 
-        hybrid_query = {"hybrid": {"queries": [bm25_query, vector_query]}}
+        branches = [bm25_query, vector_query]
+        if not arxiv_id and query.strip():
+            # Let a strong catalog match earn a second RRF vote even without a vector.
+            branches.append({"bool": {"should": builder.catalog_matches(), "minimum_should_match": 1,
+                                      "filter": vector_filters}})
+        hybrid_query = {"hybrid": {"queries": branches}}
 
         search_body = {
             "size": size,
@@ -496,7 +527,8 @@ class OpenSearchClient:
         """
         try:
             search_body = {
-                "query": {"term": {"arxiv_id": arxiv_id}},
+                "query": {"bool": {"filter": [{"term": {"arxiv_id": arxiv_id}}],
+                                   "must_not": [{"term": {"chunk_index": -1}}]}},
                 "size": limit,
                 "sort": [{"chunk_index": "asc"}],
                 "_source": {"excludes": ["embedding"]},
@@ -519,7 +551,7 @@ class OpenSearchClient:
             return []
 
     def get_chunk_counts_by_arxiv_ids(
-        self, arxiv_ids: List[str], raise_errors: bool = False
+        self, arxiv_ids: List[str], raise_errors: bool = False, *, include_abstracts: bool = False
     ) -> Dict[str, int]:
         """Return chunk counts for a bounded set of paper IDs in one query."""
         requested_ids = list(dict.fromkeys(arxiv_ids))
@@ -529,11 +561,14 @@ class OpenSearchClient:
         try:
             if not self.client.indices.exists(index=self.index_name):
                 return counts
+            query = {"terms": {"arxiv_id": requested_ids}}
+            if not include_abstracts:
+                query = {"bool": {"filter": [query], "must_not": [{"term": {"chunk_index": -1}}]}}
             response = self.client.search(
                 index=self.index_name,
                 body={
                     "size": 0,
-                    "query": {"terms": {"arxiv_id": requested_ids}},
+                    "query": query,
                     "aggs": {
                         "chunks_by_paper": {
                             "terms": {"field": "arxiv_id", "size": len(requested_ids)}

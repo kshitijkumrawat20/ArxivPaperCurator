@@ -1,3 +1,4 @@
+from src.services.citations import ARXIV_ID
 import logging 
 from typing import Any, Dict, List, Optional 
 logger = logging.getLogger(__name__)
@@ -96,11 +97,24 @@ class QueryBuilder:
             # if no text query, match all document 
             bool_query["must"] = [{"match_all": {}}]
         
+        if self.search_chunks and self.query.strip() and not self.arxiv_id:
+            bool_query["must"] = [{"bool": {"should": [self._build_text_query(), *self.catalog_matches()],
+                                            "minimum_should_match": 1}}]
         if filter_clauses: 
             bool_query["filter"] = filter_clauses
         
         return {"bool": bool_query}
     
+    def catalog_matches(self):
+        matches = [{"match": {"title": {"query": self.query, "minimum_should_match": "65%", "boost": 8}}},
+                   {"match_phrase": {"title": {"query": self.query, "slop": 2, "boost": 12}}}]
+        for match in ARXIV_ID.finditer(self.query):
+            key = match.group()
+            matches.append({"term": {"arxiv_id": {"value": key, "boost": 30}}})
+            if not match[2]:
+                matches.append({"prefix": {"arxiv_id": {"value": key + "v", "boost": 30}}})
+        return matches
+
     def _build_text_query(self) -> Dict[str, Any]:
         """
         Build the main text search query. 

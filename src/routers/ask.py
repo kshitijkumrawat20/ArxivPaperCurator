@@ -11,6 +11,7 @@ from src.config import get_settings
 from src.dependencies import consume_user_credit, credit_on_success, CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep
 from src.schema.api.ask import AskRequest, AskResponse
 from src.services.langfuse.tracer import RAGTracer
+from src.services.citations import cited_sources
 from src.services.streaming import streamed_content_to_text
 from src.middleware import rate_limit
 
@@ -105,7 +106,7 @@ async def ask_question(
                     cached_response = await cache_client.find_cached_response(request)
                     if cached_response:
                         logger.info("Returning cached response for exact query match")
-                        return cached_response
+                        return cached_response.model_copy(update={"sources": cited_sources(cached_response.answer, cached_response.sources)})
                 except Exception as e:
                     logger.warning(f"Cache check failed, proceeding with normal flow: {e}")
 
@@ -152,7 +153,7 @@ async def ask_question(
             response = AskResponse(
                 query=request.query,
                 answer=answer,
-                sources=sources,
+                sources=cited_sources(answer, sources),
                 chunks_used=len(chunks),
                 search_mode="bm25" if not request.use_hybrid else "hybrid",
             )
@@ -207,7 +208,7 @@ async def ask_question_stream(
 
                         # Send metadata first (same format as non-cached)
                         metadata_response = {
-                            "sources": cached_response.sources,
+                            "sources": [],
                             "chunks_used": cached_response.chunks_used,
                             "search_mode": cached_response.search_mode,
                         }
@@ -219,7 +220,7 @@ async def ask_question_stream(
 
                         # Send completion signal with just the final answer
                         await run_in_threadpool(debit)
-                        yield f"data: {json.dumps({'answer': cached_response.answer, 'done': True})}\n\n"
+                        yield f"data: {json.dumps({'answer': cached_response.answer, 'sources': cited_sources(cached_response.answer, cached_response.sources), 'done': True})}\n\n"
                         return
 
                 # Retrieve chunks
@@ -234,7 +235,7 @@ async def ask_question_stream(
 
                 # Send metadata first
                 search_mode = "bm25" if not request.use_hybrid else "hybrid"
-                metadata_response = {"sources": sources, "chunks_used": len(chunks), "search_mode": search_mode}
+                metadata_response = {"sources": [], "chunks_used": len(chunks), "search_mode": search_mode}
                 yield f"data: {json.dumps(metadata_response)}\n\n"
 
                 # Build prompt
@@ -259,7 +260,8 @@ async def ask_question_stream(
                         if chunk.get("done", False):
                             rag_tracer.end_generation(gen_span, full_response, get_settings().selected_llm_model)
                             await run_in_threadpool(debit)
-                            yield f"data: {json.dumps({'answer': full_response, 'done': True})}\n\n"
+                            sources = cited_sources(full_response, sources)
+                            yield f"data: {json.dumps({'answer': full_response, 'sources': sources, 'done': True})}\n\n"
                             break
 
                 rag_tracer.end_request(trace, full_response, time.time() - start_time)

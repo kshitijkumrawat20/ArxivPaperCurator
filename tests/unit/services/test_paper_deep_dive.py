@@ -234,3 +234,21 @@ async def test_nova_converse_content_blocks_reach_brief_parser(monkeypatch):
     assert result.brief.evidence_references[0].excerpt == EXCERPT
     assert sdk_call.call_args.kwargs["modelId"] == client.default_model
     repo.save.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_saved_brief_get_and_repeat_post_skip_credit_admission(monkeypatch):
+    from src.routers import paper
+    service, _, repo, _, _, _ = make_service()
+    result = await service.generate(ARXIV_ID, PaperDeepDiveRequest())
+    repo.latest.return_value = SimpleNamespace(content=repo.save.call_args.kwargs["content"],
+                                               model=result.model, retrieval_mode=result.retrieval_mode)
+    monkeypatch.setattr(paper, "PaperBriefRepository", lambda db: repo)
+    admission = MagicMock()
+    monkeypatch.setattr(paper, "credit_on_success", admission)
+    restored = paper.cached_deep_dive(ARXIV_ID, MagicMock())
+    repeated = await paper.paper_deep_dive(ARXIV_ID, PaperDeepDiveRequest(), MagicMock(), MagicMock(),
+                                           MagicMock(), MagicMock(), MagicMock(), MagicMock(), service.settings)
+    assert restored.cached and repeated == restored
+    assert restored.evidence_chunks == result.evidence_chunks
+    admission.assert_not_called()

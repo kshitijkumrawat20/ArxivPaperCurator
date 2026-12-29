@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from src.services.citations import cited_sources
 from src.config import get_settings
 from src.dependencies import AgenticRAGDep, LangfuseDep, consume_user_credit
 from src.schema.api.ask import AgenticAskResponse, AskRequest, FeedbackRequest, FeedbackResponse
@@ -56,7 +57,7 @@ async def ask_agentic(
         return AgenticAskResponse(
             query=result["query"],
             answer=result["answer"],
-            sources=result.get("sources", []),
+            sources=cited_sources(result["answer"], result.get("sources", [])),
             chunks_used=request.top_k,
             search_mode="hybrid" if request.use_hybrid else "bm25",
             reasoning_steps=result.get("reasoning_steps", []),

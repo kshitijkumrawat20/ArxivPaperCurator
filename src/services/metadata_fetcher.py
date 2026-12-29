@@ -5,7 +5,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from src.config import Settings, get_settings
 from dateutil import parser as date_parser
+from sqlalchemy import select
 from sqlalchemy.orm import Session
+from src.models.paper import Paper
 from src.exception import MetadataFetchingException, PipelineException
 from src.respositories.paper import PaperRepository
 from src.respositories.paper_insight import PaperInsightRepository
@@ -28,16 +30,16 @@ class MetadataFetcher:
         self,
         arxiv_client: ArxivClient,
         pdf_parser: PDFParserService,
-        # opensearch_client: Optional[OpenSearchClient] = None,
         pdf_cache_dir: Optional[Path] = None,
         max_concurrent_downloads: int = 5,
         max_concurrent_parsing: int = 3,
         settings: Optional[Settings] = None,
         insights_extractor: PaperInsightsExtractor | None = None,
+        opensearch_client=None,
     ):
         self.arxiv_client = arxiv_client
         self.pdf_parser = pdf_parser
-        # self.opensearch_client = opensearch_client
+        self.opensearch_client = opensearch_client
         self.pdf_cache_dir = pdf_cache_dir or self.arxiv_client.pdf_cache_dir
         self.max_concurrent_downloads = max_concurrent_downloads
         self.max_concurrent_parsing = max_concurrent_parsing
@@ -157,6 +159,10 @@ class MetadataFetcher:
                 logger.info("Step 3: Storing papers to database...")
                 stored_count = self._store_papers_to_db(papers, pdf_results.get("parsed_papers", {}), db_session)
                 results["papers_stored"] = stored_count
+                if stored_count and self.opensearch_client is not None:
+                    ids = [paper.arxiv_id for paper in papers]
+                    saved_ids = set(db_session.scalars(select(Paper.arxiv_id).where(Paper.arxiv_id.in_(ids))))
+                    self.opensearch_client.ensure_abstract_chunks([paper for paper in papers if paper.arxiv_id in saved_ids])
                 if generate_insights and self.insights_extractor is not None:
                     insight_counts = await self._enrich_papers(
                         papers,
@@ -561,7 +567,6 @@ class MetadataFetcher:
 def make_metadata_fetcher(
     arxiv_client: ArxivClient,
     pdf_parser: PDFParserService,
-    # opensearch_client: Optional[OpenSearchClient] = None,
     pdf_cache_dir: Optional[Path] = None,
     settings: Optional[Settings] = None,
 ) -> MetadataFetcher:
@@ -584,6 +589,7 @@ def make_metadata_fetcher(
 
     arxiv_settings = settings.arxiv
     from src.services.llm.factory import make_llm_client
+    from src.services.opensearch.factory import make_opensearch_client_fresh
 
     insights_extractor = PaperInsightsExtractor(
         make_llm_client(),
@@ -595,7 +601,7 @@ def make_metadata_fetcher(
     return MetadataFetcher(
         arxiv_client=arxiv_client,
         pdf_parser=pdf_parser,
-        # opensearch_client=opensearch_client,
+        opensearch_client=make_opensearch_client_fresh(settings),
         pdf_cache_dir=pdf_cache_dir,
         max_concurrent_downloads=arxiv_settings.max_concurrent_downloads,
         max_concurrent_parsing=arxiv_settings.max_concurrent_parsing,

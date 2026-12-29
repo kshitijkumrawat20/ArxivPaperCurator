@@ -13,7 +13,7 @@ def mock_agentic_rag_service():
     service = Mock(spec=AgenticRAGService)
     service.ask = AsyncMock(return_value={
         "query": "What is machine learning?",
-        "answer": "Machine learning is a subset of AI that enables systems to learn from data.",
+        "answer": "Machine learning is a subset of AI that enables systems to learn from data [arXiv:2301.00001].",
         "sources": ["https://arxiv.org/pdf/2301.00001.pdf"],
         "reasoning_steps": [
             "Validated query is about AI research",
@@ -140,8 +140,8 @@ class TestAgenticAskEndpoint:
         """Test that sources are properly returned in response."""
         mock_agentic_rag_service.ask = AsyncMock(return_value={
             "query": "What is transformer architecture?",
-            "answer": "Transformers use self-attention mechanisms.",
-            "sources": ["https://arxiv.org/pdf/1706.03762.pdf"],
+            "answer": "Transformers use self-attention mechanisms [arXiv:1706.03762v7].",
+            "sources": [{"arxiv_id": "1706.03762", "url": "https://arxiv.org/pdf/1706.03762.pdf"}],
             "reasoning_steps": ["Retrieved papers", "Generated answer"],
             "retrieval_attempts": 1,
             "rewritten_query": None,

@@ -1,5 +1,6 @@
 "use client";
 
+import { citedSources } from "@/lib/paper-text";
 import { SignInButton } from "@clerk/nextjs";
 import {
   ArrowUp,
@@ -170,7 +171,7 @@ export default function CopilotPage() {
         updateAssistant((message) => ({
           ...message,
           content: response.answer,
-          sources: response.sources,
+          sources: citedSources(response.answer, response.sources),
           reasoningSteps: response.reasoning_steps,
           traceId: response.trace_id,
           pending: false,
@@ -363,7 +364,7 @@ export default function CopilotPage() {
                   )}
                 </div>
 
-                {message.sources.length > 0 && (
+                {!message.pending && !message.error && message.sources.length > 0 && (
                   <div className={styles.sources}>
                     <h3>Sources</h3>
                     {message.sources.map((source, index) => (
@@ -456,13 +457,13 @@ function applyStreamEvent(
   if ("done" in event && event.done) {
     return {
       ...message,
-      content: message.content || event.answer,
-      sources: event.sources ?? message.sources,
+      content: event.answer,
+      sources: citedSources(event.answer, event.sources ?? []),
       pending: false,
     };
   }
   if ("chunks_used" in event) {
-    return { ...message, sources: event.sources };
+    return message;
   }
   if ("chunk" in event) {
     return { ...message, content: message.content + event.chunk };

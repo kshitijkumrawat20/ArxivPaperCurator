@@ -1,6 +1,7 @@
 from enum import Enum 
 from typing import Any,Dict, List, Optional 
-from pydantic import BaseModel, Field 
+from pydantic import BaseModel, Field, field_validator
+from src.services.pdf_parser.tex_artifacts import sanitize_reader_text
 
 class ParserType(str, Enum):
     """Enumeration for different types of parsers."""
@@ -12,6 +13,8 @@ class PaperSection(BaseModel):
     title: str = Field(..., description= "Section title")
     content: str = Field(..., description= "Section content")
     level: int = Field(..., description= "Section level in the hierarchy", example= 1)
+
+    _clean_text = field_validator("title", "content")(sanitize_reader_text)
 
 class PaperFigure(BaseModel):
     """Represents a figure in a paper."""
@@ -35,6 +38,8 @@ class PdfContent(BaseModel):
     references: List[str] = Field(default_factory=list, description= "List of references cited in the paper")
     parser_used: ParserType = Field(..., description= "Type of parser used to extract the content")
     metadata: Dict[str, Any] = Field(default_factory=dict, description= "Additional metadata related to the PDF content")
+
+    _clean_text = field_validator("raw_text")(sanitize_reader_text)
 
 class ArxivMetadata(BaseModel): 
     """Represents metadata from ArXiv Api."""

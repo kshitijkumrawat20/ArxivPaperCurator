@@ -30,6 +30,7 @@ import {
   InlineMathContent,
   MarkdownContent,
 } from "@/components/markdown-content";
+import { sanitizeReaderText } from "@/lib/paper-text";
 import { ReaderOutline } from "@/components/reader-outline";
 import "./paper-workspace.css";
 import { PaperThumbnail } from "@/components/paper-thumbnail";
@@ -51,6 +52,7 @@ import {
   isOutOfCredits,
   ingestPaper,
   askAboutPaper,
+  getCachedDeepDive,
   getDeepDive,
   getPaper,
   getPaperInsights,
@@ -139,9 +141,9 @@ function parseSections(sections: PaperResponse["sections"]): ParsedSection[] {
     return {
       title:
         typeof titleValue === "string" && titleValue.trim()
-          ? titleValue.trim()
+          ? sanitizeReaderText(titleValue.trim())
           : `Section ${index + 1}`,
-      content: valueAsText(contentValue),
+      content: sanitizeReaderText(valueAsText(contentValue)),
       level: typeof levelValue === "number" ? levelValue : 1,
     };
   });
@@ -222,6 +224,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
   >(null);
   const [preparationError, setPreparationError] = useState<string | null>(null);
   const [brief, setBrief] = useState<DeepDiveResponse | null>(null);
+  const [checkedBrief, setCheckedBrief] = useState("");
   const [briefError, setBriefError] = useState<string | null>(null);
   const [briefNeedsCredits, setBriefNeedsCredits] = useState(false);
   const [insights, setInsights] = useState<PaperInsights | null>(null);
@@ -251,6 +254,22 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
     const ids = new Set(cited.map((chunk) => chunk.chunk_id));
     return [...cited, ...searchHits.filter((hit) => !hit.chunk_id || !ids.has(hit.chunk_id))];
   }, [brief, paper?.arxiv_id, searchHits]);
+
+  useEffect(() => {
+    if (workspaceTab !== "brief" || !user || !paper || paper.arxiv_id !== arxivId) return;
+    const controller = new AbortController();
+    setCheckedBrief("");
+    getCachedDeepDive(arxivId, controller.signal).then(result => {
+      if (!controller.signal.aborted) setBrief(result);
+    }).catch(error => {
+      if (!controller.signal.aborted && !(error instanceof ApiError && error.status === 404)) {
+        setBriefError(getErrorMessage(error));
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setCheckedBrief(arxivId);
+    });
+    return () => controller.abort();
+  }, [workspaceTab, arxivId, paper?.arxiv_id, user?.id]);
 
   const sections = useMemo(
     () => parseSections(paper?.sections),
@@ -1210,7 +1229,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                           hidden={!abstractOpen}
                         >
                           <HighlightedText
-                            text={paper.abstract}
+                            text={sanitizeReaderText(paper.abstract)}
                             query={searchTerm}
                           />
                         </div>
@@ -1254,7 +1273,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                             </h2>
                             <div className="paper-prose whitespace-pre-wrap">
                               <HighlightedText
-                                text={paper.raw_text}
+                                text={sanitizeReaderText(paper.raw_text)}
                                 query={searchTerm}
                               />
                             </div>
@@ -1339,10 +1358,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                                   </div>
                                   <p className="whitespace-pre-wrap text-[11px] leading-[1.8] text-zinc-400">
                                     <HighlightedText
-                                      text={
-                                        hit.chunk_text ??
-                                        "Chunk text was not returned by search."
-                                      }
+                                      text={sanitizeReaderText(hit.chunk_text ?? "Chunk text was not returned by search.")}
                                       query={searchTerm}
                                     />
                                   </p>
@@ -1414,7 +1430,8 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
 
                   {paper && workspaceTab === "brief" && (
                     <div className="space-y-4">
-                      {!brief && (
+                      {!brief && user && checkedBrief !== arxivId && <p role="status">Checking for a saved brief...</p>}
+                      {!brief && (!user || checkedBrief === arxivId) && (
                         <div className="rounded-xl border border-cyan-500/30 bg-gradient-to-br from-indigo-400/[0.075] to-emerald-400/[0.025] p-4">
                           <div className="mb-2 flex items-center gap-2 text-xs font-medium text-zinc-100">
                             <Sparkles size={14} className="text-indigo-200" />
@@ -1495,7 +1512,7 @@ export function PaperWorkspace({ arxivId }: Readonly<{ arxivId: string }>) {
                             <div className="flex items-center gap-2 text-[10px] text-emerald-300">
                               <CheckCircle2 size={13} />
                               {brief.cached
-                                ? "Compatible cached brief"
+                                ? "Cached · 0 credits"
                                 : "Brief generated"}
                             </div>
                             <span className="font-mono text-[9px] text-zinc-400">

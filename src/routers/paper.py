@@ -8,6 +8,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends , HTTPException, Path, Query
 from fastapi.responses import FileResponse
+from fastapi import Request
 from src.services.paper_thumbnail import ARXIV_ID_PATTERN, get_thumbnail
 from sqlalchemy.orm import Session
 from src.dependencies import (
@@ -15,7 +16,7 @@ from src.dependencies import (
     PDFParserDep, SessionDep, SettingsDep,
 )
 from src.services.paper_insights import PaperInsightsExtractor
-from src.dependencies import consume_user_credit, get_current_user
+from src.dependencies import consume_user_credit, credit_on_success, get_current_user
 from src.schema.api.ask import PaperAskRequest, PaperAskResponse
 from src.schema.api.deep_dive import PaperDeepDiveRequest, PaperDeepDiveResponse, PaperPreparationResponse
 from src.schema.api.project_match import ProjectMatchRequest, ProjectMatchResponse
@@ -445,14 +446,24 @@ async def prepare_paper(
         ) from exc
 
 
+@router.get("/{arxiv_id}/deep-dive", response_model=PaperDeepDiveResponse, dependencies=[Depends(get_current_user)])
+def cached_deep_dive(arxiv_id: str, db: SessionDep):
+    brief = PaperDeepDiveService.restore(PaperBriefRepository(db), arxiv_id)
+    if brief is None:
+        raise HTTPException(404, "No cached Deep Dive")
+    return brief
+
+
 @router.post(
     "/{arxiv_id}/deep-dive",
     response_model=PaperDeepDiveResponse,
-    dependencies=[Depends(get_current_user), Depends(rate_limit("paper")), Depends(consume_user_credit, scope="function")],
+    dependencies=[Depends(get_current_user), Depends(rate_limit("paper"))],
 )
 async def paper_deep_dive(
     arxiv_id: str,
     request: PaperDeepDiveRequest,
+    http_request: Request,
+    user: CurrentUserDep,
     db: SessionDep,
     opensearch: OpenSearchDep,
     embeddings: EmbeddingsDep,
@@ -460,16 +471,26 @@ async def paper_deep_dive(
     settings: SettingsDep,
 ) -> PaperDeepDiveResponse:
     """Generate/reuse a validated brief from this paper's retrieved full-text chunks only."""
+    repository = PaperBriefRepository(db)
+    # Serialize concurrent generation for the same exact paper across API workers.
+    await asyncio.to_thread(repository.lock_generation, arxiv_id)
+    cached = PaperDeepDiveService.restore(repository, arxiv_id)
+    if cached is not None:
+        return cached
+    debit = await asyncio.to_thread(credit_on_success, http_request, user)
     service = PaperDeepDiveService(
         paper_repository=PaperRepository(db),
-        brief_repository=PaperBriefRepository(db),
+        brief_repository=repository,
         opensearch_client=opensearch,
         embeddings_service=embeddings,
         ollama_client=ollama,
         settings=settings,
     )
     try:
-        return await service.generate(arxiv_id, request)
+        result = await service.generate(arxiv_id, request)
+        if not result.cached:
+            await asyncio.to_thread(debit)
+        return result
     except PaperDeepDiveNotFoundError as exc:
         raise HTTPException(status_code=404, detail=f"Paper {arxiv_id!r} was not found") from exc
     except PaperDeepDiveNotPreparedError as exc:

@@ -2,7 +2,7 @@
 
 from typing import Any, Optional
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from src.models.paper_brief import PaperBrief
@@ -11,6 +11,16 @@ from src.models.paper_brief import PaperBrief
 class PaperBriefRepository:
     def __init__(self, session: Session):
         self.session = session
+
+    def lock_generation(self, arxiv_id: str) -> None:
+        if self.session.get_bind().dialect.name == "postgresql":
+            self.session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                                 {"key": "deep-dive:" + arxiv_id})
+
+    def latest(self, arxiv_id: str, prompt_version: str):
+        return self.session.scalar(select(PaperBrief).where(
+            PaperBrief.arxiv_id == arxiv_id, PaperBrief.prompt_version == prompt_version,
+        ).order_by(PaperBrief.updated_at.desc()).limit(1))
 
     def get_compatible(
         self, *, arxiv_id: str, model: str, prompt_version: str,
