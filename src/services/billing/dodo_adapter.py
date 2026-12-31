@@ -1,3 +1,4 @@
+import json
 from uuid import UUID
 
 from dodopayments import AsyncDodoPayments
@@ -58,7 +59,9 @@ async def verify_event(settings, body, headers):
         raise HTTPException(400, "Invalid webhook signature or body") from exc
     if not hasattr(event, "model_dump"):
         raise HTTPException(400, "Invalid webhook signature or body")
-    payload = event.model_dump(mode="json")
+    # Read the verified JSON directly: SDK serialization can turn false/true
+    # into 0/1 for integer fields, losing the distinction for free checkouts.
+    payload = json.loads(body)
     if not isinstance(payload, dict) or not isinstance(payload.get("type"), str) or not isinstance(payload.get("data"), dict):
         raise HTTPException(400, "Invalid webhook signature or body")
     return payload
@@ -104,7 +107,7 @@ def apply_event(db, event, delivery_id):
             if len(cart) != 1 or cart[0].get("product_id") != order.product_id or cart[0].get("quantity") != 1:
                 raise HTTPException(400, "Payment product does not match checkout")
             amount = data.get("total_amount")
-            if not isinstance(amount, int) or amount <= 0 or not data.get("currency"):
+            if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0 or not data.get("currency"):
                 raise HTTPException(400, "Invalid paid amount")
             profile = lock_profile(db, order.user_id)
             if profile is None:

@@ -152,7 +152,8 @@ def test_ask_paper_charges_only_successful_signed_in_answers(setup, monkeypatch)
     assert setup.http.post(path, json={"query": "Why?"}).status_code == 401
 
 
-def test_researcher_pack_checkout_settlement_and_history(setup, monkeypatch):
+@pytest.mark.parametrize("paid_amount", [1900, 0], ids=["full-price", "free-promo"])
+def test_researcher_pack_checkout_settlement_and_history(setup, monkeypatch, paid_amount):
     sdk = AsyncMock()
     sdk.__aenter__.return_value = sdk
     sdk.checkout_sessions.create.return_value = SimpleNamespace(
@@ -170,15 +171,26 @@ def test_researcher_pack_checkout_settlement_and_history(setup, monkeypatch):
         "checkout_session_id": "sess_res",
         "product_cart": checkout_kwargs["product_cart"],
         "metadata": checkout_kwargs["metadata"],
-        "total_amount": 1900,
+        "total_amount": paid_amount,
         "currency": "USD",
     }
     assert deliver(setup, "payment.succeeded", payload, "deliv-res").status_code == 200
+    assert deliver(setup, "payment.succeeded", payload, "redelivery-res").status_code == 200
+    with setup.db() as db:
+        assert db.query(BillingCheckout).one().paid_amount == paid_amount
     assert setup.http.get("/billing/packs").json()["balance"] == 410
     history = setup.http.get("/billing/history").json()
     assert history[0]["type"] == "purchase"
     assert history[0]["delta"] == 400
     assert history[0]["pack_id"] == "researcher"
+
+
+@pytest.mark.parametrize("amount", [-1, True, False, None, "0", 1.5])
+def test_invalid_paid_amount_does_not_grant_credits(setup, purchase, amount):
+    purchase["total_amount"] = amount
+    response = deliver(setup, "payment.succeeded", purchase)
+    assert response.status_code == 400
+    assert setup.http.get("/billing/packs").json()["balance"] == 10
 
 
 def test_checkout_configuration_and_provider_failures(setup, monkeypatch):
