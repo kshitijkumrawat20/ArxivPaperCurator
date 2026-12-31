@@ -3,6 +3,8 @@ import logging
 from typing import Any, Dict, List, Optional 
 logger = logging.getLogger(__name__)
 
+MAX_BM25_QUERY_CHARS = 256
+
 class QueryBuilder: 
     """
     Query builder for arxiv papers search following refference pattern.
@@ -34,6 +36,8 @@ class QueryBuilder:
         :param search_chunks: Whether to search chunk-level data
         """
         self.query = query
+        # Long abstracts expand across multiple analyzed fields in the lexical branches.
+        self.lexical_query = query.lstrip()[:MAX_BM25_QUERY_CHARS].rstrip()
         self.size = size
         self.from_ = from_
         self.categories = categories
@@ -106,8 +110,8 @@ class QueryBuilder:
         return {"bool": bool_query}
     
     def catalog_matches(self):
-        matches = [{"match": {"title": {"query": self.query, "minimum_should_match": "65%", "boost": 8}}},
-                   {"match_phrase": {"title": {"query": self.query, "slop": 2, "boost": 12}}}]
+        matches = [{"match": {"title": {"query": self.lexical_query, "minimum_should_match": "65%", "boost": 8}}},
+                   {"match_phrase": {"title": {"query": self.lexical_query, "slop": 2, "boost": 12}}}]
         for match in ARXIV_ID.finditer(self.query):
             key = match.group()
             matches.append({"term": {"arxiv_id": {"value": key, "boost": 30}}})
@@ -122,7 +126,7 @@ class QueryBuilder:
         """
         return {
             "multi_match": {
-                "query": self.query,
+                "query": self.lexical_query,
                 "fields": self.fields,
                 "type": "best_fields",
                 "operator": "or",

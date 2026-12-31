@@ -1,6 +1,33 @@
 from unittest.mock import MagicMock
 
+import pytest
+
 from src.services.opensearch.client import OpenSearchClient
+
+
+@pytest.mark.parametrize("hybrid", [False, True])
+def test_long_abstract_is_capped_in_each_lexical_branch(hybrid):
+    client = OpenSearchClient.__new__(OpenSearchClient)
+    client.index_name = "papers-chunks"
+    client.client = MagicMock()
+    client.client.search.return_value = {"hits": {"total": {"value": 0}, "hits": []}}
+    query = "Attention models for retrieval. " + "We evaluate retrieval across datasets. " * 50 + "1706.03762v7"
+    expected = query[:256].rstrip()
+    vector = [0.1, 0.2]
+
+    client.search_unified(query=query, query_embedding=vector if hybrid else None, use_hybrid=hybrid)
+    lexical = client.client.search.call_args.kwargs["body"]["query"]
+    if hybrid:
+        lexical, knn, catalog = lexical["hybrid"]["queries"]
+        assert knn["knn"]["embedding"]["vector"] == vector
+
+    text, *title_and_id = lexical["bool"]["must"][0]["bool"]["should"]
+    assert text["multi_match"]["query"] == expected
+    assert title_and_id[0]["match"]["title"]["query"] == expected
+    assert title_and_id[1]["match_phrase"]["title"]["query"] == expected
+    assert title_and_id[2]["term"]["arxiv_id"]["value"] == "1706.03762v7"
+    if hybrid:
+        assert catalog["bool"]["should"] == title_and_id
 
 
 def test_hybrid_search_filters_both_branches_and_preserves_offset():
